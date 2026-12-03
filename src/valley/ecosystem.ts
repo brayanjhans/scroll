@@ -337,14 +337,14 @@ function createNaturalBasaltTextures(maxAnisotropy: number): TexturePair {
   const map = new THREE.CanvasTexture(cCanvas);
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(3.2, 2.0);
+  map.repeat.set(9.0, 3.5);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = maxAnisotropy;
 
   const bumpMap = new THREE.CanvasTexture(bCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(3.2, 2.0);
+  bumpMap.repeat.set(9.0, 3.5);
   bumpMap.anisotropy = maxAnisotropy;
 
   return { map, bumpMap };
@@ -575,6 +575,202 @@ function createReedClusterGeometry(): THREE.BufferGeometry {
 }
 
 /**
+ * Creates a sculpted multi-cap woodland mushroom cluster geometry (5 delicate curved stems + organic domed caps)
+ * for subtle nocturnal bioluminescent clusters along dark mossy roots in the gorge and sanctuary lake.
+ */
+function createMushroomClusterGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const rng = createRng(7193);
+  const specs = [
+    { x: 0.0, z: 0.0, h: 0.44, r: 0.22, leanX: 0.04, leanZ: 0.02 },
+    { x: 0.19, z: 0.11, h: 0.34, r: 0.16, leanX: 0.16, leanZ: 0.09 },
+    { x: -0.17, z: 0.14, h: 0.29, r: 0.14, leanX: -0.14, leanZ: 0.11 },
+    { x: 0.08, z: -0.18, h: 0.25, r: 0.12, leanX: 0.08, leanZ: -0.14 },
+    { x: -0.14, z: -0.12, h: 0.2, r: 0.1, leanX: -0.11, leanZ: -0.09 },
+  ];
+
+  for (const s of specs) {
+    const stem = new THREE.CylinderGeometry(s.r * 0.16, s.r * 0.24, s.h, 6, 3);
+    stem.translate(0, s.h * 0.5, 0);
+    const sPos = stem.attributes.position as THREE.BufferAttribute;
+    for (let v = 0; v < sPos.count; v++) {
+      const t = sPos.getY(v) / s.h;
+      sPos.setX(v, sPos.getX(v) + s.leanX * t * t);
+      sPos.setZ(v, sPos.getZ(v) + s.leanZ * t * t);
+    }
+    stem.translate(s.x, 0, s.z);
+    stem.computeVertexNormals();
+    parts.push(stem);
+
+    // Organic slightly-flared domed cap
+    const cap = new THREE.SphereGeometry(s.r, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    cap.scale(1.0 + (rng() - 0.5) * 0.16, 0.58, 1.0 + (rng() - 0.5) * 0.16);
+    cap.translate(s.x + s.leanX, s.h - s.r * 0.12, s.z + s.leanZ);
+    cap.computeVertexNormals();
+    parts.push(cap);
+  }
+
+  const merged = mergeSimpleGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  return merged;
+}
+
+/**
+ * Adds organic weeping moss & ivy vine curtains hanging along an arch underside,
+ * keeping full vertical clearance over the central river channel.
+ */
+function addHangingArchVines(
+  parent: THREE.Group,
+  vineMat: THREE.MeshStandardMaterial,
+  count: number,
+  seed: number,
+  sampleAnchor: (t: number) => { x: number; y: number; z: number; maxLen: number }
+): void {
+  const rng = createRng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+
+  // Organic clustered weeping moss & ivy curtains (irregularly grouped drapes, never evenly spaced sticks!)
+  const clusterCount = Math.max(4, Math.floor(count / 3));
+  for (let c = 0; c < clusterCount; c++) {
+    const baseT = Math.max(
+      0.04,
+      Math.min(0.96, (c + 0.5) / clusterCount + (rng() - 0.5) * 0.08)
+    );
+    const strandsInCluster = 2 + Math.floor(rng() * 3);
+    for (let s = 0; s < strandsInCluster; s++) {
+      const t = Math.max(0.02, Math.min(0.98, baseT + (rng() - 0.5) * 0.065));
+      const anchor = sampleAnchor(t);
+      const len = anchor.maxLen * (0.35 + rng() * 0.65);
+      if (len < 0.75) continue;
+
+      const stem = new THREE.CylinderGeometry(0.018, 0.045, len, 5, 4);
+      stem.translate(0, -len * 0.5, 0);
+      const pos = stem.attributes.position as THREE.BufferAttribute;
+      const swayX = (rng() - 0.5) * 0.42;
+      const swayZ = (rng() - 0.5) * 0.34;
+      for (let v = 0; v < pos.count; v++) {
+        const dropT = -pos.getY(v) / len;
+        pos.setX(v, pos.getX(v) + Math.sin(dropT * Math.PI * 1.2) * swayX);
+        pos.setZ(v, pos.getZ(v) + Math.sin(dropT * Math.PI) * swayZ);
+      }
+      stem.translate(anchor.x, anchor.y, anchor.z);
+      stem.computeVertexNormals();
+      parts.push(stem);
+
+      // Rich layered foliage tufts denser near the rock root and tapering organically downward
+      const leafCount = Math.max(4, Math.floor(len * 3.1));
+      for (let l = 0; l < leafCount; l++) {
+        const lt = (l + 0.3) / leafCount;
+        const taper = 1.0 - lt * 0.52;
+        const leaf = new THREE.OctahedronGeometry((0.15 + rng() * 0.12) * taper, 0);
+        leaf.scale(1.3, 0.72, 1.05);
+        leaf.rotateY(rng() * Math.PI * 2);
+        leaf.rotateZ((rng() - 0.5) * 0.9);
+        leaf.translate(
+          anchor.x + Math.sin(lt * Math.PI * 1.2) * swayX + (rng() - 0.5) * 0.24 * taper,
+          anchor.y - lt * len,
+          anchor.z + Math.sin(lt * Math.PI) * swayZ + (rng() - 0.5) * 0.24 * taper
+        );
+        parts.push(leaf);
+      }
+    }
+  }
+
+  if (parts.length > 0) {
+    const merged = mergeSimpleGeometries(parts);
+    parts.forEach((p) => p.dispose());
+    parent.add(new THREE.Mesh(merged, vineMat));
+  }
+}
+
+/**
+ * Builds a handcrafted weathered mossy stone river lantern (Tōrō-inspired carved granite pedestal,
+ * warm glowing paper firebox, flaring stone pagoda roof & lotus finial).
+ */
+function createStoneGardenLantern(
+  stoneMat: THREE.MeshStandardMaterial,
+  darkStoneMat: THREE.MeshStandardMaterial,
+  lanternGlassMat: THREE.MeshStandardMaterial,
+  glowTex: THREE.CanvasTexture
+): THREE.Group {
+  const g = new THREE.Group();
+
+  // Wide seated mossy plinth sunk slightly into the embankment
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.58, 0.65, 6),
+    darkStoneMat
+  );
+  base.position.y = 0.22;
+  g.add(base);
+
+  // Carved tapered stone pillar
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.19, 0.24, 1.18, 6),
+    stoneMat
+  );
+  shaft.position.y = 1.08;
+  g.add(shaft);
+
+  // Middle carved platform (Chūdai)
+  const platform = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.46, 0.24, 0.26, 6),
+    darkStoneMat
+  );
+  platform.position.y = 1.78;
+  g.add(platform);
+
+  // Warm candlelit paper firebox core
+  const firebox = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.27, 0.25, 0.46, 6),
+    lanternGlassMat
+  );
+  firebox.position.y = 2.12;
+  g.add(firebox);
+
+  // 4 slender carved corner mullions framing the glowing chamber
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const mullion = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.48, 0.06),
+      darkStoneMat
+    );
+    mullion.position.set(Math.cos(ang) * 0.27, 2.12, Math.sin(ang) * 0.27);
+    g.add(mullion);
+  }
+
+  // Flaring weathered stone pagoda roof (Kasa) + lotus finial (Hōju)
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(0.68, 0.42, 6),
+    stoneMat
+  );
+  roof.position.y = 2.54;
+  g.add(roof);
+
+  const finial = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 7, 6),
+    darkStoneMat
+  );
+  finial.scale.set(1, 1.35, 1);
+  finial.position.y = 2.82;
+  g.add(finial);
+
+  const haloMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xffc670,
+    transparent: true,
+    opacity: 0.64,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const halo = new THREE.Sprite(haloMat);
+  halo.position.y = 2.14;
+  halo.scale.set(2.4, 2.4, 1);
+  g.add(halo);
+
+  return g;
+}
+
+/**
  * Builds the mossy arched stone footbridge spanning the Zone 1 Moonlit Headwaters,
  * with solid spandrel masonry piers and flanking embankment walls grounded seamlessly into both hillsides.
  */
@@ -583,6 +779,7 @@ function createMossyStoneBridge(
   darkStoneMat: THREE.MeshStandardMaterial,
   ironMat: THREE.MeshStandardMaterial,
   lanternGlassMat: THREE.MeshStandardMaterial,
+  vineMat: THREE.MeshStandardMaterial,
   glowTex: THREE.CanvasTexture
 ): THREE.Group {
   const bridge = new THREE.Group();
@@ -714,6 +911,17 @@ function createMossyStoneBridge(
   bridgeLight.position.set(0, archCrownY + 1.5, 1.8);
   bridge.add(bridgeLight);
 
+  // Drape organic weeping moss & ivy vines along both outer faces of the bridge arch
+  addHangingArchVines(bridge, vineMat, 22, 4111, (t) => {
+    const ang = THREE.MathUtils.lerp(0.18, Math.PI - 0.18, t);
+    const x = Math.cos(ang) * (halfSpan - 0.2);
+    const y = Math.sin(ang) * archCrownY + 0.25;
+    const zSide = (Math.floor(t * 22) % 2 === 0 ? 1 : -1) * (deckWidth * 0.5 + 0.08);
+    // Shorter near the center crown so boat + camera headroom stay crisp & open
+    const centerKeep = Math.abs(Math.cos(ang));
+    return { x, y, z: zSide, maxLen: 1.45 + centerKeep * 2.1 };
+  });
+
   return bridge;
 }
 
@@ -822,7 +1030,8 @@ function createWoodenLanternDock(
  */
 function createNaturalBasaltArch(
   basaltMat: THREE.MeshStandardMaterial,
-  darkBasaltMat: THREE.MeshStandardMaterial
+  darkBasaltMat: THREE.MeshStandardMaterial,
+  vineMat: THREE.MeshStandardMaterial
 ): THREE.Group {
   const arch = new THREE.Group();
 
@@ -884,6 +1093,18 @@ function createNaturalBasaltArch(
       arch.add(rock);
     }
   }
+
+  // Hanging curtains of ancient weeping sanctuary moss & ivy draped from the high basalt span
+  addHangingArchVines(arch, vineMat, 30, 8827, (t) => {
+    const pt = curve.getPoint(THREE.MathUtils.lerp(0.18, 0.82, t));
+    const sideOffset = ((Math.floor(t * 30) % 2 === 0 ? 1 : -1) * 1.9);
+    return {
+      x: pt.x,
+      y: pt.y - 2.2,
+      z: pt.z + sideOffset,
+      maxLen: 2.8 + (1.0 - Math.abs(t - 0.5) * 1.4) * 3.4,
+    };
+  });
 
   return arch;
 }
@@ -948,11 +1169,11 @@ export function createValleyEcosystem(
   });
   const pineMat = new THREE.MeshStandardMaterial({
     map: pineBoughTex,
-    color: 0x3b6652,
+    color: 0x2a4f3d,
     alphaTest: 0.34,
-    roughness: 0.95,
+    roughness: 0.97,
     metalness: 0.0,
-    envMapIntensity: 0.1,
+    envMapIntensity: 0.06,
     side: THREE.DoubleSide,
   });
   const bridgeStoneMat = new THREE.MeshStandardMaterial({
@@ -976,20 +1197,20 @@ export function createValleyEcosystem(
   const basaltArchMat = new THREE.MeshStandardMaterial({
     map: naturalBasaltMaps.map,
     bumpMap: naturalBasaltMaps.bumpMap,
-    bumpScale: 0.22,
-    color: 0x3b485a,
-    roughness: 0.93,
-    metalness: 0.04,
-    envMapIntensity: 0.14,
+    bumpScale: 0.42,
+    color: 0x354354,
+    roughness: 0.89,
+    metalness: 0.05,
+    envMapIntensity: 0.18,
   });
   const darkBasaltArchMat = new THREE.MeshStandardMaterial({
     map: naturalBasaltMaps.map,
     bumpMap: naturalBasaltMaps.bumpMap,
-    bumpScale: 0.24,
-    color: 0x263140,
-    roughness: 0.95,
-    metalness: 0.04,
-    envMapIntensity: 0.1,
+    bumpScale: 0.46,
+    color: 0x222c3a,
+    roughness: 0.93,
+    metalness: 0.05,
+    envMapIntensity: 0.12,
   });
   const dockWoodMat = new THREE.MeshStandardMaterial({
     map: barkMaps.map,
@@ -1049,6 +1270,20 @@ export function createValleyEcosystem(
     roughness: 0.55,
     metalness: 0.0,
   });
+  const vineMat = new THREE.MeshStandardMaterial({
+    color: 0x162f1f,
+    roughness: 0.96,
+    metalness: 0.0,
+    envMapIntensity: 0.08,
+  });
+  const mushroomMat = new THREE.MeshStandardMaterial({
+    color: 0x38887a,
+    emissive: new THREE.Color(0x16786a),
+    emissiveIntensity: 0.34,
+    roughness: 0.68,
+    metalness: 0.0,
+    envMapIntensity: 0.14,
+  });
 
   disposables.push(
     barkMat,
@@ -1064,7 +1299,9 @@ export function createValleyEcosystem(
     lilyMat,
     lotusMat,
     reedMat,
-    paperLanternMat
+    paperLanternMat,
+    vineMat,
+    mushroomMat
   );
 
   // =========================================================================
@@ -1083,7 +1320,7 @@ export function createValleyEcosystem(
   while (treePlacements.length < treeCount && attempts < 2000) {
     attempts++;
     const u = treeRng();
-    if ((u > 0.156 && u < 0.184) || (u > 0.35 && u < 0.384)) continue;
+    if ((u > 0.150 && u < 0.204) || (u > 0.344 && u < 0.408)) continue;
     if (Math.abs(u - 0.068) < 0.015) continue;
 
     const side = treeRng() < 0.5 ? -1 : 1;
@@ -1123,11 +1360,29 @@ export function createValleyEcosystem(
 
   const tmpColor = new THREE.Color();
   for (let i = 0; i < treePlacements.length; i++) {
-    tmpColor.setHSL(
-      0.41 + (treeRng() - 0.5) * 0.06,
-      0.34 + treeRng() * 0.18,
-      0.38 + treeRng() * 0.2
-    );
+    const uTree = 1 - treePlacements[i].baseZ / VALLEY_LOOP_LENGTH;
+    if (uTree > 0.68) {
+      // Zone 6 Highland Redwoods: deeper warm evergreen-cedar & russet-tinted needles
+      tmpColor.setHSL(
+        0.34 + (treeRng() - 0.5) * 0.055,
+        0.36 + treeRng() * 0.16,
+        0.36 + treeRng() * 0.18
+      );
+    } else if (uTree > 0.19 && uTree < 0.36) {
+      // Zone 3 Deep Cypress Gorge: cool blue-slate alpine spruce needles
+      tmpColor.setHSL(
+        0.47 + (treeRng() - 0.5) * 0.045,
+        0.34 + treeRng() * 0.16,
+        0.35 + treeRng() * 0.18
+      );
+    } else {
+      // Zone 1 Headwaters & Zone 5 Mirror Sanctuary: rich nocturnal emerald pine
+      tmpColor.setHSL(
+        0.41 + (treeRng() - 0.5) * 0.055,
+        0.35 + treeRng() * 0.18,
+        0.38 + treeRng() * 0.2
+      );
+    }
     foliageInst.setColorAt(i, tmpColor);
   }
   if (foliageInst.instanceColor) foliageInst.instanceColor.needsUpdate = true;
@@ -1137,13 +1392,14 @@ export function createValleyEcosystem(
   disposables.push(trunkGeo, foliageGeo);
 
   // =========================================================================
-  // 2. ARCHITECTURAL & GEOLOGICAL LANDMARKS (BRIDGE, DOCK, ROCK ARCH)
+  // 2. ARCHITECTURAL & GEOLOGICAL LANDMARKS (BRIDGE, DOCK, ROCK ARCH, STONE LANTERNS)
   // =========================================================================
   const stoneBridge = createMossyStoneBridge(
     bridgeStoneMat,
     darkBridgeStoneMat,
     ironMat,
     lanternGlassMat,
+    vineMat,
     glowTex
   );
   root.add(stoneBridge);
@@ -1157,8 +1413,41 @@ export function createValleyEcosystem(
   );
   root.add(woodenDock);
 
-  const basaltArch = createNaturalBasaltArch(basaltArchMat, darkBasaltArchMat);
+  const basaltArch = createNaturalBasaltArch(
+    basaltArchMat,
+    darkBasaltArchMat,
+    vineMat
+  );
   root.add(basaltArch);
+
+  // 10 Ancient mossy stone riverbank lanterns (Tōrō) illuminating scenic coves across the 6 biomes
+  const stoneLanternSpecs = [
+    { u: 0.032, lateralX: -9.8, rotY: 0.45 },
+    { u: 0.108, lateralX: 10.2, rotY: -0.6 },
+    { u: 0.228, lateralX: -12.4, rotY: 0.3 },
+    { u: 0.312, lateralX: 12.6, rotY: -0.5 },
+    { u: 0.435, lateralX: -16.8, rotY: 0.7 },
+    { u: 0.478, lateralX: 17.5, rotY: -0.35 },
+    { u: 0.558, lateralX: -17.2, rotY: 0.25 },
+    { u: 0.618, lateralX: 16.4, rotY: -0.7 },
+    { u: 0.742, lateralX: -10.8, rotY: 0.5 },
+    { u: 0.875, lateralX: 10.5, rotY: -0.45 },
+  ];
+  const stoneLanterns = stoneLanternSpecs.map((spec) => {
+    const mesh = createStoneGardenLantern(
+      bridgeStoneMat,
+      darkBridgeStoneMat,
+      lanternGlassMat,
+      glowTex
+    );
+    root.add(mesh);
+    return {
+      group: mesh,
+      baseZ: VALLEY_LOOP_LENGTH * (1 - spec.u),
+      lateralX: spec.lateralX,
+      rotY: spec.rotY,
+    };
+  });
 
   const bridgeBaseZ = VALLEY_LOOP_LENGTH * (1 - 0.068);
   const dockBaseZ = VALLEY_LOOP_LENGTH * (1 - 0.278);
@@ -1265,6 +1554,66 @@ export function createValleyEcosystem(
   root.add(lilyInst);
   root.add(lotusInst);
   root.add(reedInst);
+
+  // =========================================================================
+  // 3b. BIOLUMINESCENT NOCTURNAL MUSHROOM CLUSTERS ALONG GORGE, SANCTUARY & REDWOOD ROOTS
+  // =========================================================================
+  const mushroomGeo = createMushroomClusterGeometry();
+  disposables.push(mushroomGeo);
+  const mushroomPlacements: WaterPropPlacement[] = [];
+  for (let i = 0; i < 96; i++) {
+    const roll = floraRng();
+    let u: number;
+    let latMin: number;
+    let latMax: number;
+    if (roll < 0.28) {
+      // Zone 3 Deep Cypress Gorge mossy banks
+      u = 0.205 + floraRng() * 0.135;
+      latMin = 10.0;
+      latMax = 16.0;
+    } else if (roll < 0.74) {
+      // Zone 5 Mirror Sanctuary Lake bioluminescent coves
+      u = 0.405 + floraRng() * 0.255;
+      latMin = 14.5;
+      latMax = 21.5;
+    } else {
+      // Zone 6 Highland Redwoods amber-lit forest floor
+      u = 0.70 + floraRng() * 0.26;
+      latMin = 8.8;
+      latMax = 15.2;
+    }
+    const side = floraRng() < 0.5 ? -1 : 1;
+    mushroomPlacements.push({
+      baseZ: VALLEY_LOOP_LENGTH * (1 - u),
+      lateralX: side * (latMin + floraRng() * (latMax - latMin)),
+      scale: 0.36 + floraRng() * 0.32,
+      rotY: floraRng() * Math.PI * 2,
+      phase: floraRng() * Math.PI * 2,
+    });
+  }
+  const mushroomInst = new THREE.InstancedMesh(
+    mushroomGeo,
+    mushroomMat,
+    mushroomPlacements.length
+  );
+  mushroomInst.frustumCulled = false;
+  for (let i = 0; i < mushroomPlacements.length; i++) {
+    const uMush = 1 - mushroomPlacements[i].baseZ / VALLEY_LOOP_LENGTH;
+    if (uMush > 0.68) {
+      // Subtle warm amber woodland fungi in Zone 6 Highland Redwoods
+      tmpColor.setRGB(0.86, 0.54, 0.24);
+    } else {
+      // Delicate bioluminescent moss-teal fungi in Zone 3 Gorge & Zone 5 Sanctuary
+      tmpColor.setRGB(
+        0.34 + floraRng() * 0.16,
+        0.74,
+        0.66 + floraRng() * 0.14
+      );
+    }
+    mushroomInst.setColorAt(i, tmpColor);
+  }
+  if (mushroomInst.instanceColor) mushroomInst.instanceColor.needsUpdate = true;
+  root.add(mushroomInst);
 
   // =========================================================================
   // 4. WARM DRIFTING PAPER RIVER LANTERNS (ZONE 5 SANCTUARY + ZONE 1/3 COVES)
@@ -1385,6 +1734,21 @@ export function createValleyEcosystem(
         const wy = getWaterSurfaceY(wz);
         basaltArch.position.set(cx, wy, wz);
         basaltArch.rotation.y = Math.atan2(-(cxAhead - cx), 5.0);
+      }
+    }
+
+    // 1b. Place weathered mossy stone garden lanterns grounded on scenic riverbanks
+    for (let i = 0; i < stoneLanterns.length; i++) {
+      const sl = stoneLanterns[i];
+      const wz = wrapZ(sl.baseZ, minZ);
+      const dist = cameraZ - wz;
+      sl.group.visible = dist > -maxBehind && dist < maxVisibleAhead;
+      if (sl.group.visible) {
+        const wx = getPathCenterX(wz) + sl.lateralX;
+        const gy = getValleyHeight(wx, wz);
+        const wy = getWaterSurfaceY(wz);
+        sl.group.position.set(wx, Math.max(gy - 0.18, wy + 0.25), wz);
+        sl.group.rotation.y = sl.rotY;
       }
     }
 
@@ -1514,6 +1878,33 @@ export function createValleyEcosystem(
         reedInst.setMatrixAt(i, _dummy.matrix);
       }
       reedInst.instanceMatrix.needsUpdate = true;
+
+      for (let i = 0; i < mushroomPlacements.length; i++) {
+        const m = mushroomPlacements[i];
+        const wz = wrapZ(m.baseZ, minZ);
+        const dist = cameraZ - wz;
+        if (dist < -maxBehind || dist > 92) {
+          _dummy.scale.set(0, 0, 0);
+          _dummy.updateMatrix();
+          mushroomInst.setMatrixAt(i, _dummy.matrix);
+          continue;
+        }
+        const wx = getPathCenterX(wz) + m.lateralX;
+        const gy = getValleyHeight(wx, wz);
+        const wy = getWaterSurfaceY(wz);
+        if (gy < wy + 0.18) {
+          _dummy.scale.set(0, 0, 0);
+          _dummy.updateMatrix();
+          mushroomInst.setMatrixAt(i, _dummy.matrix);
+          continue;
+        }
+        _dummy.position.set(wx, gy - 0.04, wz);
+        _dummy.rotation.set(0, m.rotY, 0);
+        _dummy.scale.setScalar(m.scale);
+        _dummy.updateMatrix();
+        mushroomInst.setMatrixAt(i, _dummy.matrix);
+      }
+      mushroomInst.instanceMatrix.needsUpdate = true;
     }
 
     // 3. Smoothly animate bobbing & drifting warm paper river lanterns
@@ -1538,7 +1929,7 @@ export function createValleyEcosystem(
       const gy = getValleyHeight(wx, wz);
       const u = getLoopU(wz);
       const inWaterfall =
-        (u > 0.16 && u < 0.185) || (u > 0.355 && u < 0.385);
+        (u > 0.150 && u < 0.204) || (u > 0.344 && u < 0.408);
 
       if (gy > wy - 0.06 || inWaterfall) {
         _dummy.scale.set(0, 0, 0);

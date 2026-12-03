@@ -24,8 +24,8 @@ float getLoopU(float z) {
 
 float getCascadeElevation(float z) {
   float u = getLoopU(z);
-  float drop1 = smoothstep(0.165, 0.177, u);
-  float drop2 = smoothstep(0.360, 0.375, u);
+  float drop1 = smoothstep(0.158, 0.194, u);
+  float drop2 = smoothstep(0.352, 0.399, u);
   float climb = smoothstep(0.690, 0.985, u);
   return 110.0 - 45.0 * drop1 - 65.0 * drop2 + 110.0 * climb;
 }
@@ -67,12 +67,12 @@ float getValleyHeight(float x, float z) {
 
   float hillWave = (macroHills + microRelief) * slopeWeight + ridgeCrest;
 
-  float wf1 = smoothstep(0.158, 0.167, u) * (1.0 - smoothstep(0.175, 0.186, u));
-  float wf2 = smoothstep(0.352, 0.362, u) * (1.0 - smoothstep(0.373, 0.386, u));
+  float wf1 = smoothstep(0.152, 0.164, u) * (1.0 - smoothstep(0.190, 0.204, u));
+  float wf2 = smoothstep(0.346, 0.358, u) * (1.0 - smoothstep(0.395, 0.410, u));
   float isWaterfallZone = max(wf1, wf2);
-  float isMidGorge = smoothstep(0.178, 0.21, u) * (1.0 - smoothstep(0.335, 0.36, u));
-  float isSanctuaryLake = smoothstep(0.38, 0.43, u) * (1.0 - smoothstep(0.64, 0.70, u));
-  float troughWidthSq = 40.0 - isWaterfallZone * 8.0 + isMidGorge * 24.0 + isSanctuaryLake * 68.0;
+  float isMidGorge = smoothstep(0.195, 0.222, u) * (1.0 - smoothstep(0.332, 0.352, u));
+  float isSanctuaryLake = smoothstep(0.400, 0.442, u) * (1.0 - smoothstep(0.64, 0.70, u));
+  float troughWidthSq = 40.0 - isWaterfallZone * 6.0 + isMidGorge * 24.0 + isSanctuaryLake * 68.0;
 
   float lakeFactor = getLakeBasinFactor(z);
   float troughMask = exp(-(dx * dx) / troughWidthSq);
@@ -154,17 +154,17 @@ export function createFloraShaderMaterial(
         float localWaterY = getWaterSurfaceY(worldZ);
         float slopeDrop = max(0.0, (getCascadeElevation(worldZ + 1.0) - getCascadeElevation(worldZ - 1.0)) * 0.5);
 
-        // Keep open reflective rivers & the rushing waterfall chute unobstructed by nudging
-        // submerged flora onto the lush canyon cliffs, while allowing rare blooms to float on calm water
+        // Keep open reflective rivers & the rushing waterfall chute completely unobstructed
         float isFloatingBlossom = step(0.93, aSeed) * (1.0 - uIsLeaf) * (1.0 - smoothstep(0.05, 0.16, slopeDrop));
-        if (groundY < localWaterY + 0.16) {
-          if (isFloatingBlossom > 0.5) {
+        float inChute = smoothstep(0.25, 0.75, slopeDrop);
+        if (groundY < localWaterY + 0.18 || (inChute > 0.2 && abs(latX) < 11.0)) {
+          if (isFloatingBlossom > 0.5 && inChute < 0.1) {
             groundY = localWaterY - 0.16;
           } else {
             float pushSign = latX >= 0.0 ? 1.0 : -1.0;
-            latX = pushSign * (abs(latX) + 5.2 + aSeed * 2.6);
+            latX = pushSign * max(abs(latX) + 5.6 + aSeed * 2.6, inChute * 12.2 + aSeed * 3.0);
             worldX = centerX + latX;
-            groundY = max(localWaterY + 0.14, getValleyHeight(worldX, worldZ));
+            groundY = max(localWaterY + 0.16, getValleyHeight(worldX, worldZ));
           }
         }
 
@@ -527,6 +527,7 @@ export function createTerrainShaderMaterial(
       varying float vFog;
       varying float vLateral;
       varying float vHeightAboveWater;
+      varying float vLoopU;
 
       void main() {
         float worldZ = uCameraZ - 64.0 + position.z;
@@ -545,9 +546,9 @@ export function createTerrainShaderMaterial(
 
         vWorldPos = vec3(worldX, worldY, worldZ);
         vHeightAboveWater = worldY - getWaterSurfaceY(worldZ);
+        vLoopU = getLoopU(worldZ);
         vec4 mvPos = modelViewMatrix * vec4(vWorldPos, 1.0);
         float viewDist = -mvPos.z;
-        // Fade terrain smoothly to atmospheric horizon mist before the ribbon rolls off
         vFog = smoothstep(22.0, 108.0, viewDist);
         vLateral = abs(position.x) / 52.0;
 
@@ -563,39 +564,66 @@ export function createTerrainShaderMaterial(
       varying float vFog;
       varying float vLateral;
       varying float vHeightAboveWater;
+      varying float vLoopU;
 
       void main() {
         vec3 N = normalize(vNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
 
-        // Two-scale world-anchored moss / loam / basalt texture sampling (zero swimming when moving)
+        // Three-scale world-anchored moss / loam / stratified rock texture sampling (zero swimming)
         vec2 uvMacro = vWorldPos.xz * 0.085;
         vec2 uvDetail = vWorldPos.xz * 0.36;
+        vec2 uvMicro = vWorldPos.xz * 0.92;
         vec3 texMacro = texture2D(uTerrainMap, uvMacro).rgb;
         vec3 texDetail = texture2D(uTerrainMap, uvDetail).rgb;
-        vec3 surfaceTex = mix(texMacro, texDetail, 0.45);
+        vec3 texMicro = texture2D(uTerrainMap, uvMicro).rgb;
+        vec3 surfaceTex = mix(texMacro, texDetail, 0.45) * 0.78 + texMicro * 0.22;
 
-        // Micro-relief bump modulation derived from texture contrast
+        // Crisp multi-scale micro-relief bump modulation
         float grain = dot(texDetail, vec3(0.3, 0.5, 0.2));
-        N = normalize(N + vec3((grain - 0.16) * 0.55, 0.0, (texMacro.g - 0.15) * 0.55));
+        float pebble = dot(texMicro, vec3(0.35, 0.35, 0.3));
+        N = normalize(N + vec3((grain - 0.16) * 0.62 + (pebble - 0.14) * 0.28, 0.0, (texMacro.g - 0.15) * 0.62));
 
         float heightAboveWater = vHeightAboveWater;
         float slope = 1.0 - clamp(N.y, 0.0, 1.0);
 
-        // Three natural valley materials: wet shore pebbles, mossy meadow loam, stratified wet basalt canyon cliffs
-        vec3 wetShore = vec3(0.026, 0.052, 0.068) * (0.7 + surfaceTex.r * 2.1);
-        vec3 mossyMeadow = (vec3(0.032, 0.068, 0.048) + surfaceTex * vec3(0.65, 1.05, 0.72));
+        // Smooth 6-biome weights along the 720-unit valley loop
+        float gorgeBiome = smoothstep(0.175, 0.215, vLoopU) * (1.0 - smoothstep(0.34, 0.38, vLoopU));
+        float sanctuaryBiome = smoothstep(0.38, 0.43, vLoopU) * (1.0 - smoothstep(0.65, 0.71, vLoopU));
+        float highlandBiome = smoothstep(0.68, 0.74, vLoopU) * (1.0 - smoothstep(0.95, 1.0, vLoopU));
 
-        // Stratified horizontal basalt cliff ledges & wet vertical fissures visible behind sheer waterfalls
+        // Biome-tailored ground textures:
+        // Zone 1: Velvety emerald moss & woodland loam
+        vec3 mossyMeadow = vec3(0.028, 0.072, 0.046) + surfaceTex * vec3(0.62, 1.12, 0.68);
+        // Zone 3: Damp blue-slate canyon shale & lichen ledges
+        vec3 gorgeShale = vec3(0.028, 0.044, 0.068) + surfaceTex * vec3(0.54, 0.72, 1.05);
+        // Zone 5: Silver-pebbled twilight sanctuary moss with faint bioluminescent teal shore glow
+        vec3 sanctuaryBank = vec3(0.024, 0.062, 0.072) + surfaceTex * vec3(0.58, 0.96, 1.02);
+        // Zone 6: Warm russet-amber redwood pine-needle forest carpet
+        vec3 highlandNeedle = vec3(0.088, 0.058, 0.038) + surfaceTex * vec3(1.32, 0.88, 0.52);
+
+        vec3 biomeFloor = mossyMeadow;
+        biomeFloor = mix(biomeFloor, gorgeShale, gorgeBiome * 0.85);
+        biomeFloor = mix(biomeFloor, sanctuaryBank, sanctuaryBiome * 0.88);
+        biomeFloor = mix(biomeFloor, highlandNeedle, highlandBiome * 0.88);
+
+        // Wet shore pebbles & river stone
+        vec3 wetShore = mix(
+          vec3(0.024, 0.048, 0.064),
+          vec3(0.030, 0.066, 0.078),
+          sanctuaryBiome
+        ) * (0.68 + surfaceTex.r * 2.2);
+
+        // Stratified horizontal basalt cliff ledges & wet vertical fissures visible across canyons & waterfalls
         float strataBand = 0.5 + 0.5 * sin(vWorldPos.y * 0.72 + sin(vWorldPos.x * 0.28 + vWorldPos.z * 0.16) * 2.2);
         float verticalFissure = 0.5 + 0.5 * sin(vWorldPos.x * 1.45 + vWorldPos.z * 0.95);
-        float sheerCliff = smoothstep(0.46, 0.86, slope);
-        vec3 basaltCrag = vec3(0.052, 0.068, 0.098) * (0.58 + surfaceTex.b * 1.9);
-        vec3 wetStratifiedCliff = mix(vec3(0.016, 0.024, 0.038), vec3(0.088, 0.112, 0.152), strataBand * 0.68 + verticalFissure * 0.22);
-        basaltCrag = mix(basaltCrag, wetStratifiedCliff, sheerCliff * 0.82);
+        float sheerCliff = smoothstep(0.44, 0.84, slope);
+        vec3 basaltCrag = vec3(0.048, 0.062, 0.092) * (0.58 + surfaceTex.b * 1.9);
+        vec3 wetStratifiedCliff = mix(vec3(0.014, 0.022, 0.036), vec3(0.082, 0.106, 0.146), strataBand * 0.68 + verticalFissure * 0.22);
+        basaltCrag = mix(basaltCrag, wetStratifiedCliff, sheerCliff * 0.84);
 
         float rockWeight = smoothstep(0.14, 0.44, slope) + smoothstep(4.5, 13.0, heightAboveWater) * 0.52;
-        vec3 albedo = mix(mossyMeadow, basaltCrag, clamp(rockWeight, 0.0, 1.0));
+        vec3 albedo = mix(biomeFloor, basaltCrag, clamp(rockWeight, 0.0, 1.0));
 
         float wetMask = 1.0 - smoothstep(-0.08, 0.95, heightAboveWater);
         albedo = mix(albedo, wetShore, wetMask);
@@ -605,21 +633,25 @@ export function createTerrainShaderMaterial(
         float NdotL = max(0.0, dot(N, moonDir));
         float wrapDiff = max(0.0, (dot(N, moonDir) + 0.38) / 1.38);
 
-        // Wet mineral specular glints on damp shoreline & steep wet waterfall cliff ledges
         vec3 H = normalize(moonDir + V);
         float specPow = mix(18.0, 64.0, max(wetMask, sheerCliff));
-        float spec = pow(max(0.0, dot(N, H)), specPow) * (0.06 + wetMask * 0.18 + sheerCliff * (0.28 + strataBand * 0.24));
+        float spec = pow(max(0.0, dot(N, H)), specPow) * (0.06 + wetMask * 0.20 + sheerCliff * (0.28 + strataBand * 0.24));
 
-        // Soft rim along elevated ridges & rock ledges catching moonlight
         float rim = pow(1.0 - max(0.0, dot(N, V)), 3.0) * smoothstep(1.2, 12.0, heightAboveWater);
 
         vec3 lit = albedo * (vec3(0.24, 0.31, 0.44) + vec3(0.58, 0.72, 0.96) * wrapDiff);
-        float meadowBounce = (1.0 - wetMask) * (1.0 - smoothstep(4.0, 13.0, heightAboveWater));
-        lit += vec3(0.042, 0.032, 0.048) * meadowBounce * (0.5 + 0.5 * NdotL);
+        // Subtle bioluminescent sanctuary shore bounce & warm highland bounce
+        float shoreBand = (1.0 - wetMask) * (1.0 - smoothstep(2.5, 11.0, heightAboveWater));
+        vec3 biomeBounce = mix(
+          vec3(0.038, 0.030, 0.044),
+          vec3(0.018, 0.062, 0.068),
+          sanctuaryBiome
+        );
+        biomeBounce = mix(biomeBounce, vec3(0.056, 0.038, 0.022), highlandBiome);
+        lit += biomeBounce * shoreBand * (0.5 + 0.5 * NdotL);
         lit += vec3(0.38, 0.50, 0.70) * spec;
         lit += vec3(0.12, 0.18, 0.30) * rim * 0.52;
 
-        // Soft blend into deep nocturnal valley mist matching sky alpine horizon silhouette
         vec3 horizonFog = mix(uFogColor, vec3(0.010, 0.017, 0.030), smoothstep(0.45, 1.0, vFog));
         float edgeMist = smoothstep(0.64, 1.0, vLateral);
         lit = mix(lit, horizonFog, clamp(vFog + edgeMist * 0.68, 0.0, 1.0));
@@ -683,26 +715,24 @@ export function createLakeShaderMaterial(
         // Realistic channel flow velocity profile: faster in deep mid-stream, gentler near mossy banks
         vChannelVel = mix(0.58, 1.35, exp(-(position.x * position.x) / 28.0));
 
-        // Dual sheer waterfall crest acceleration lips (Tier 1 at u~0.165, Tier 2 at u~0.360 in 720u world)
-        float lip1 = smoothstep(0.154, 0.165, u) * (1.0 - smoothstep(0.167, 0.174, u));
-        float lip2 = smoothstep(0.347, 0.360, u) * (1.0 - smoothstep(0.363, 0.371, u));
+        // Dual smooth ballistic waterfall crest acceleration lips (Tier 1: u~0.158, Tier 2: u~0.352)
+        float lip1 = smoothstep(0.144, 0.159, u) * (1.0 - smoothstep(0.164, 0.174, u));
+        float lip2 = smoothstep(0.338, 0.353, u) * (1.0 - smoothstep(0.359, 0.371, u));
         vLipFoam = max(lip1, lip2);
 
-        // Dual churning whitewater plunge impact basins (Tier 1 at u~0.177, Tier 2 sanctuary lagoon at u~0.375)
-        float plunge1 = smoothstep(0.174, 0.181, u) * (1.0 - smoothstep(0.192, 0.218, u));
-        float plunge2 = smoothstep(0.372, 0.382, u) * (1.0 - smoothstep(0.396, 0.428, u));
-        vPlungeFoam = max(plunge1 * 0.96, plunge2);
+        // Dual churning whitewater plunge impact basins (Tier 1: u~0.194, Tier 2: u~0.399)
+        float plunge1 = smoothstep(0.188, 0.197, u) * (1.0 - smoothstep(0.208, 0.232, u));
+        float plunge2 = smoothstep(0.393, 0.404, u) * (1.0 - smoothstep(0.418, 0.450, u));
+        vPlungeFoam = max(plunge1 * 0.94, plunge2);
 
         vDepth = waterY - terrainY;
         vLateralX = position.x;
 
-        // Subtle, natural downstream river surface undulations (calm normal flow, turbulent on drops)
+        // Clean, smooth downstream swells (zero jagged vertex spikes on the waterfall brink!)
         float flowPhase = worldZ * 0.45 + uTime * (1.45 * vChannelVel);
-        float swell1 = sin(flowPhase + worldX * 0.42) * 0.020;
+        float swell1 = sin(flowPhase + worldX * 0.42) * 0.020 * (1.0 - vCascade * 0.5);
         float swell2 = cos(worldZ * 0.82 - worldX * 0.95 + uTime * 1.9) * 0.011;
-        float cascadeWave = (sin(worldX * 1.6 + worldZ * 0.9 + uTime * 11.0) * 0.14 +
-          cos(worldX * 3.0 + worldZ * 1.8 + uTime * 15.0) * 0.06) * vCascade;
-        vWorldPos = vec3(worldX, waterY + swell1 + swell2 + cascadeWave, worldZ);
+        vWorldPos = vec3(worldX, waterY + swell1 + swell2, worldZ);
 
         vec4 mvPos = modelViewMatrix * vec4(vWorldPos, 1.0);
         float viewDist = -mvPos.z;
@@ -829,33 +859,38 @@ export function createLakeShaderMaterial(
 
         vec3 calmCol = mix(waterBody, skyRefl + bankShadowRefl, fresnel) + moonCol + shoreFoamCol;
 
-        // --- SHARP BRINK ACCELERATION & CHURNING PLUNGE IMPACT BOIL (NO STRETCHED GREY WATERSLIDE ON CLIFF FACE) ---
-        float boilFbm = fbmWater(vec2(vLateralX * 0.95, vWorldPos.z * 0.78 + uTime * 3.8));
-        float boilFine = vnoise(vec2(vLateralX * 3.2 + boilFbm * 1.6, vWorldPos.z * 2.6 + uTime * 7.5));
-        float plungeVeins = smoothstep(0.34, 0.76, boilFbm * 0.72 + boilFine * 0.42);
-        float lipAccelStreaks = smoothstep(0.38, 0.80, fbmWater(vec2(vLateralX * 2.4, vWorldPos.z * 0.45 + uTime * 4.8)));
+        // --- ORDERED, COHERENT BALLISTIC WATERFALL TORRENT & SILKY PLUNGE POOL BOIL ---
+        // Use worldY along the steep waterfall face so falling water streams flow smoothly downward with ZERO UV stretching!
+        float fallFlowCoord = vWorldPos.y * 0.24 + uTime * 3.8;
+        float cascadeStreamA = fbmWater(vec2(vLateralX * 0.78, fallFlowCoord));
+        float cascadeStreamB = fbmWater(vec2(vLateralX * 1.75 + cascadeStreamA * 0.65, fallFlowCoord * 1.55 + uTime * 1.5));
+        float cascadeFoam = smoothstep(0.30, 0.80, cascadeStreamA * 0.56 + cascadeStreamB * 0.46) * vCascade;
+
+        // Silky elongated downstream aerated current trails & fine mist foam in the plunge pool (zero blotchy spots)
+        float poolTrail = fbmWater(vec2(vLateralX * 1.35, vWorldPos.z * 0.38 + uTime * 2.8));
+        float poolMicro = fbmWater(vec2(vLateralX * 2.6 + poolTrail * 0.9, vWorldPos.z * 0.95 + uTime * 4.4));
+        float plungeVeins = smoothstep(0.42, 0.84, poolTrail * 0.62 + poolMicro * 0.42);
+        float lipAccelStreaks = smoothstep(0.38, 0.80, fbmWater(vec2(vLateralX * 2.0, vWorldPos.z * 0.38 + uTime * 4.2)));
 
         float foamBurst = clamp(
-          vPlungeFoam * plungeVeins * 1.15 +
-          vLipFoam * lipAccelStreaks * 0.78,
+          cascadeFoam * 0.88 +
+          vPlungeFoam * plungeVeins * 0.78 +
+          vLipFoam * lipAccelStreaks * 0.58,
           0.0,
           1.0
         );
 
-        // On the sheer vertical cliff face itself, dissolve the stretched river-bed plane so the real wet stratified
-        // basalt cliff wall & multi-layered 3D parabolic Rayleigh-Taylor waterfall curtains take over cleanly!
-        float sheerHide = smoothstep(0.26, 0.76, vCascade) * (1.0 - vLipFoam * 0.55) * (1.0 - vPlungeFoam * 0.65);
-
-        vec3 col = mix(calmCol, vec3(0.014, 0.028, 0.046), sheerHide * 0.75);
-        col = mix(col, vec3(0.50, 0.60, 0.72), foamBurst * 0.68);
+        // Deep aerated glacier-slate waterfall body transitioning seamlessly from dark river into silky moonlit silver whitewater
+        vec3 cascadeBody = mix(vec3(0.026, 0.048, 0.076), vec3(0.11, 0.18, 0.27), cascadeStreamA);
+        vec3 col = mix(calmCol, cascadeBody, vCascade * 0.76);
+        col = mix(col, vec3(0.48, 0.58, 0.70), foamBurst * 0.64);
         col = mix(col, uFogColor, vFog);
 
         // Smooth lateral edge & far-horizon alpha fade guarantees zero geometric clip edges across wide Sanctuary Lake
         float latEdgeFade = 1.0 - smoothstep(20.5, 26.5, abs(vLateralX));
         float farAlphaFade = 1.0 - smoothstep(104.0, 128.0, vViewDist);
         float depthOpacity = mix(0.74, 0.97, smoothstep(0.04, 1.15, vDepth));
-        float cliffCutout = 1.0 - sheerHide * 0.92;
-        float alpha = clamp(shoreAlpha * latEdgeFade * farAlphaFade * cliffCutout * max(depthOpacity, foamBurst * 0.94), 0.0, 0.99);
+        float alpha = clamp(shoreAlpha * latEdgeFade * farAlphaFade * max(depthOpacity, max(vCascade * 0.92, foamBurst * 0.95)), 0.0, 0.99);
         if (alpha < 0.015) discard;
         gl_FragColor = vec4(col, alpha);
       }
@@ -899,7 +934,13 @@ export function createBoulderShaderMaterial(
         float relZ = mod(aInstanceOffset.z - (uCameraZ - (uLoopLength - 22.0)), uLoopLength);
         float worldZ = (uCameraZ - (uLoopLength - 22.0)) + relZ;
         float centerX = getPathCenterX(worldZ);
-        float worldX = centerX + aInstanceOffset.x;
+        float slopeDrop = max(0.0, (getCascadeElevation(worldZ + 1.0) - getCascadeElevation(worldZ - 1.0)) * 0.5);
+        float chutePush = smoothstep(0.25, 0.85, slopeDrop);
+        float latX = aInstanceOffset.x;
+        if (chutePush > 0.1 && abs(latX) < 11.5) {
+          latX = (latX >= 0.0 ? 1.0 : -1.0) * (11.5 + abs(latX) * 0.35);
+        }
+        float worldX = centerX + latX;
         float groundY = getValleyHeight(worldX, worldZ);
 
         // Rotate local boulder geometry around Y & apply organic scale/squash
@@ -1077,11 +1118,11 @@ export function createSideCascadeShaderMaterial(
       void main() {
         float fallT = 1.0 - vUv.y; // 0 at rocky cliff crest -> 1 at deep plunge impact
 
-        // Natural soft 4-edge feathering + gentle curved lip entry (no sharp horizontal bar!)
-        float lipJitter = fbmFall(vec2(vUv.x * 5.2 + uLayerRole * 2.7, 1.3)) * 0.09;
-        float sideMask = smoothstep(0.0, 0.22, vUv.x) * (1.0 - smoothstep(0.78, 1.0, vUv.x));
-        float topFade = smoothstep(1.0, 0.85 - lipJitter, vUv.y);
-        float bottomFade = smoothstep(0.0, 0.22, vUv.y);
+        // Soft 4-edge feathering with generous top dissolution so curtains NEVER show a hard horizontal top edge!
+        float lipJitter = fbmFall(vec2(vUv.x * 5.2 + uLayerRole * 2.7, 1.3)) * 0.11;
+        float sideMask = smoothstep(0.0, 0.24, vUv.x) * (1.0 - smoothstep(0.76, 1.0, vUv.x));
+        float topFade = smoothstep(0.98, 0.70 - lipJitter, vUv.y);
+        float bottomFade = smoothstep(0.0, 0.24, vUv.y);
 
         // Organic broad asymmetrical torrent channels (3-4 uneven roaring torrents, NEVER regular vertical stripes!)
         float torrentNoise = fbmFall(vec2(vUv.x * 3.2 + uLayerRole * 1.7, vUv.y * 0.95 + uTime * 0.25));

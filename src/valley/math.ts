@@ -46,24 +46,24 @@ export function getLoopU(z: number): number {
 }
 
 /**
- * Vast 720-unit 6-biome canyon river elevation profile (110-unit total sheer vertical drop):
- * - u in [0.000, 0.165] (z:    0 -> -119): Zone 1 — Moonlit Rose & Pine Headwaters + Stone Arch Bridge (+110.0)
- * - u in [0.165, 0.177] (z: -119 -> -127): Zone 2 — Tier 1 Sheer Basalt Waterfall (-45.0u over 8.6u -> +65.0, ~83 deg!)
- * - u in [0.177, 0.360] (z: -127 -> -259): Zone 3 — Deep Cypress Gorge, Cliff Falls & Wooden Lantern Dock (+65.0)
- * - u in [0.360, 0.375] (z: -259 -> -270): Zone 4 — Tier 2 Colossal Abyssal Waterfall (-65.0u over 10.8u -> 0.0, ~84 deg!)
- * - u in [0.375, 0.690] (z: -270 -> -497): Zone 5 — Vast Mirror Sanctuary Lake, Lilies, Floating Lanterns & Rock Arch (0.0)
- * - u in [0.690, 0.985] (z: -497 -> -709): Zone 6 — Misty Highland Redwood & Wildflower River Ascent (0.0 -> +110.0)
+ * Vast 720-unit 6-biome canyon river elevation profile (110-unit total waterfall descent):
+ * - u in [0.000, 0.162] (z:    0 -> -117): Zone 1 — Moonlit Rose & Pine Headwaters + Stone Arch Bridge (+110.0)
+ * - u in [0.162, 0.187] (z: -117 -> -135): Zone 2 — Tier 1 Sheer Basalt Waterfall (-45.0u over 18.0u -> +65.0, ~75 deg ballistic curve!)
+ * - u in [0.187, 0.356] (z: -135 -> -256): Zone 3 — Deep Cypress Gorge, Cliff Falls, Stone Pillars & Wooden Lantern Dock (+65.0)
+ * - u in [0.356, 0.386] (z: -256 -> -278): Zone 4 — Tier 2 Colossal Abyssal Waterfall (-65.0u over 21.6u -> 0.0, ~77.5 deg ballistic curve!)
+ * - u in [0.386, 0.690] (z: -278 -> -497): Zone 5 — Vast Mirror Sanctuary Lake, Lilies, Glowing Mushrooms, Lanterns & Rock Arch (0.0)
+ * - u in [0.690, 0.985] (z: -497 -> -709): Zone 6 — Misty Highland Redwood & Golden Autumn-Needle Ascent (0.0 -> +110.0)
  */
 export function getCascadeElevation(z: number): number {
   const u = getLoopU(z);
-  const drop1 = smoothstep01(0.165, 0.177, u);
-  const drop2 = smoothstep01(0.36, 0.375, u);
+  const drop1 = smoothstep01(0.158, 0.194, u);
+  const drop2 = smoothstep01(0.352, 0.399, u);
   const climb = smoothstep01(0.69, 0.985, u);
   return 110.0 - 45.0 * drop1 - 65.0 * drop2 + 110.0 * climb;
 }
 
 /**
- * Positive steepness factor along the waterfall drops (0 on flat stretches, ~5.5-9.0+ on sheer vertical cliffs).
+ * Positive steepness factor along the waterfall drops (0 on flat stretches, ~2.6-2.9 on ballistic drops).
  */
 export function getCascadeSlope(z: number): number {
   return Math.max(
@@ -73,14 +73,14 @@ export function getCascadeSlope(z: number): number {
 }
 
 /**
- * Smooth waterfall-zone weight [0, 1] peaking across both sheer cliff waterfall plunges.
+ * Smooth waterfall-zone weight [0, 1] peaking smoothly across both waterfall plunges.
  */
 export function getWaterfallZoneFactor(z: number): number {
   const u = getLoopU(z);
   const tier1 =
-    smoothstep01(0.156, 0.167, u) * (1 - smoothstep01(0.176, 0.192, u));
+    smoothstep01(0.148, 0.162, u) * (1 - smoothstep01(0.188, 0.204, u));
   const tier2 =
-    smoothstep01(0.35, 0.362, u) * (1 - smoothstep01(0.374, 0.394, u));
+    smoothstep01(0.342, 0.356, u) * (1 - smoothstep01(0.393, 0.410, u));
   return Math.max(tier1, tier2);
 }
 
@@ -140,16 +140,16 @@ export function getValleyHeight(x: number, z: number): number {
 
   // Focused dramatic waterfall chutes vs wide cypress gorge & vast mirror sanctuary lake
   const wf1 =
-    smoothstep01(0.158, 0.167, u) * (1 - smoothstep01(0.175, 0.186, u));
+    smoothstep01(0.152, 0.164, u) * (1 - smoothstep01(0.190, 0.204, u));
   const wf2 =
-    smoothstep01(0.352, 0.362, u) * (1 - smoothstep01(0.373, 0.386, u));
+    smoothstep01(0.346, 0.358, u) * (1 - smoothstep01(0.395, 0.410, u));
   const isWaterfallZone = Math.max(wf1, wf2);
   const isMidGorge =
-    smoothstep01(0.178, 0.21, u) * (1 - smoothstep01(0.335, 0.36, u));
+    smoothstep01(0.195, 0.222, u) * (1 - smoothstep01(0.332, 0.352, u));
   const isSanctuaryLake =
-    smoothstep01(0.38, 0.43, u) * (1 - smoothstep01(0.64, 0.70, u));
+    smoothstep01(0.400, 0.442, u) * (1 - smoothstep01(0.64, 0.70, u));
   const troughWidthSq =
-    40.0 - isWaterfallZone * 8.0 + isMidGorge * 24.0 + isSanctuaryLake * 68.0;
+    40.0 - isWaterfallZone * 6.0 + isMidGorge * 24.0 + isSanctuaryLake * 68.0;
 
   const lakeFactor = getLakeBasinFactor(z);
   const troughMask = Math.exp(-(dx * dx) / troughWidthSq);
@@ -180,61 +180,63 @@ export interface CameraSample {
 }
 
 /**
- * Expansive 720-unit ecosystem camera choreography:
- * - Glides calmly behind the wooden rowboat along the moonlit rose & pine headwaters, beneath the stone bridge.
- * - Delays descent slightly past both sheer cliff lips so the camera hovers out over the open 45u and 65u chasms,
- *   pitching steeply downward past the multi-layered waterfalls into the misty plunge pools below.
- * - Opens up wide across the mirror sanctuary lake, floating river lanterns, and giant natural rock arch.
+ * Coherent, physically-grounded camera choreography synchronized with the wooden rowboat:
+ * - Glides calmly behind the rower along the headwaters, cypress gorge, sanctuary lake, and highland redwoods.
+ * - At both waterfall brinks, gently rises for a clear horizon brink peek right as the boat noses over the crest,
+ *   then plunges smoothly down the ballistic waterfall curve IN SYNC with the boat (zero erratic snaps or visual chaos!).
  */
 export function sampleCameraPath(progress: number): CameraSample {
   const z = -progress;
   const u = getLoopU(z);
-  const lookZ = z - 16.0;
 
-  // Follow the sweeping river centerline cleanly behind the boat
   const camX = getPathCenterX(z) * 0.92;
   const baseSurfaceY = Math.max(
     getWaterSurfaceY(z),
     getValleyHeight(camX, z)
   );
 
-  // Delayed overhang elevation: camera hovers out over each 45u & 65u cliff brink BEFORE plunging down
-  const camDrop1 = smoothstep01(0.171, 0.194, u);
-  const camDrop2 = smoothstep01(0.367, 0.395, u);
+  // Synchronized 1:1 ballistic elevation tracking with a gentle crest poise (zero disorienting lag behind the boat)
+  const camDrop1 = smoothstep01(0.159, 0.195, u);
+  const camDrop2 = smoothstep01(0.353, 0.400, u);
   const camClimb = smoothstep01(0.69, 0.985, u);
-  const delayedElev =
+  const camTrackElev =
     110.0 - 45.0 * camDrop1 - 65.0 * camDrop2 + 110.0 * camClimb + WATER_LEVEL;
 
-  const lip1 =
-    smoothstep01(0.154, 0.169, u) * (1 - smoothstep01(0.184, 0.2, u));
-  const lip2 =
-    smoothstep01(0.348, 0.365, u) * (1 - smoothstep01(0.382, 0.402, u));
-  const lipOverview = Math.max(lip1, lip2);
+  // Gentle brink peek lift right as you approach each waterfall crest
+  const brinkPeek1 =
+    smoothstep01(0.144, 0.160, u) * (1 - smoothstep01(0.172, 0.190, u));
+  const brinkPeek2 =
+    smoothstep01(0.338, 0.354, u) * (1 - smoothstep01(0.370, 0.392, u));
+  const brinkPeek = Math.max(brinkPeek1, brinkPeek2);
 
+  // Smooth plunge weight active from crest roll-over through splash-down recovery
   const wf1 =
-    smoothstep01(0.158, 0.17, u) * (1 - smoothstep01(0.184, 0.202, u));
+    smoothstep01(0.148, 0.162, u) * (1 - smoothstep01(0.188, 0.204, u));
   const wf2 =
-    smoothstep01(0.352, 0.366, u) * (1 - smoothstep01(0.384, 0.404, u));
+    smoothstep01(0.342, 0.356, u) * (1 - smoothstep01(0.393, 0.410, u));
   const waterfallFactor = Math.max(wf1, wf2);
 
-  // Upward canyon & sanctuary lake vista gaze to admire the stone arch, towering cliff falls, forest canopy & moonlit sky
+  // Gentle upward vista gaze across the deep cypress gorge & mirror sanctuary lake
   const vistaGaze =
-    smoothstep01(0.205, 0.245, u) * (1 - smoothstep01(0.32, 0.35, u)) +
-    smoothstep01(0.415, 0.47, u) * (1 - smoothstep01(0.63, 0.69, u)) * 0.85;
+    smoothstep01(0.215, 0.255, u) * (1 - smoothstep01(0.32, 0.345, u)) +
+    smoothstep01(0.425, 0.475, u) * (1 - smoothstep01(0.63, 0.69, u)) * 0.85;
 
-  const clearanceY = 3.1 + lipOverview * 3.6;
-  const camY = Math.max(baseSurfaceY, delayedElev) + clearanceY;
+  const clearanceY = 3.15 + brinkPeek * 1.65 + waterfallFactor * 0.95;
+  const camY = Math.max(baseSurfaceY + 2.5, camTrackElev + clearanceY);
 
+  // Smooth horizon-anchored downward plunge gaze (capped cleanly at ~-39 deg so the canyon cliffs & deep gorge stay ordered!)
+  const lookDist = 16.0 - waterfallFactor * 3.0;
+  const lookZ = z - lookDist;
   const lookX = getPathCenterX(lookZ) * 0.94;
-  const lookSurfaceY = Math.max(
-    getWaterSurfaceY(lookZ),
-    getValleyHeight(lookX, lookZ)
-  );
-  const lookY =
-    lookSurfaceY + 1.9 + vistaGaze * 3.2 - waterfallFactor * 6.8;
+  const lookWaterY = getWaterSurfaceY(lookZ);
+  const lookSurfaceY = Math.max(lookWaterY, getValleyHeight(lookX, lookZ));
+
+  const rawLookY = lookSurfaceY + 1.85 + vistaGaze * 2.9 - brinkPeek * 1.4;
+  const minOrderedLookY = camY - lookDist * (0.42 + waterfallFactor * 0.42);
+  const lookY = Math.max(minOrderedLookY, rawLookY);
 
   const dxAhead = getPathCenterX(z - 6.0) - getPathCenterX(z + 6.0);
-  const bank = Math.max(-0.08, Math.min(0.08, -dxAhead * 0.0065));
+  const bank = Math.max(-0.075, Math.min(0.075, -dxAhead * 0.006));
 
   return {
     x: camX,
@@ -257,52 +259,65 @@ export interface BoatPose {
   roll: number;
   visibleAlpha: number;
   rowingPhase: number;
+  plungeFactor: number;
 }
 
 /**
- * Computes realistic water-buoyant pose for the wooden rowboat gliding ahead of the camera:
- * tracks the river centerline with organic sway, aligns yaw with the river tangent, pitches gently
- * with waves and waterfall descents, and rocks softly with each rowing stroke.
+ * Computes physically-grounded water-buoyant and waterfall-plunging kinematics for the wooden rowboat:
+ * - Tracks the river centerline smoothly and draws closer during waterfall drops so camera & boat plunge together in frame.
+ * - Aligns pitch naturally down the ballistic waterfall face (~ -44 deg nose-down) with zero floating or awkwardness.
+ * - Outputs plungeFactor so the seated traveler smoothly tucks the oars alongside the hull while falling and resumes rowing in the pool.
  */
 export function sampleBoatPose(progress: number, elapsed: number): BoatPose {
-  const leadDist = 11.4;
+  const camZ = -progress;
+  const camPlunge = getWaterfallZoneFactor(camZ);
+  // Draw smoothly closer during waterfall descent so the nose-diving boat stays heroically centered in the lower frame
+  const leadDist = 11.2 - camPlunge * 4.4;
   const z = -(progress + leadDist);
-  const zAhead = z - 3.2;
+  const zBack = z + 2.4;
+  const zAhead = z - 2.4;
 
-  // Subtle organic river-gliding lateral drift
-  const swayX = Math.sin(elapsed * 0.42 + progress * 0.04) * 0.55;
+  const boatPlunge = getWaterfallZoneFactor(z);
+  const plungeFactor = Math.max(boatPlunge, camPlunge * 0.65);
+
+  // Calm river lateral sway dampens smoothly inside the focused waterfall chute
+  const swayX =
+    Math.sin(elapsed * 0.42 + progress * 0.04) * 0.52 * (1 - plungeFactor * 0.85);
   const x = getPathCenterX(z) * 0.94 + swayX;
   const xAhead = getPathCenterX(zAhead) * 0.94 + swayX * 0.85;
 
   const waterY = getWaterSurfaceY(z);
+  const waterYBack = getWaterSurfaceY(zBack);
   const waterYAhead = getWaterSurfaceY(zAhead);
   const groundY = getValleyHeight(x, z);
   const surfaceY = Math.max(waterY, groundY);
 
-  // Gentle hydrodynamic heave & wave bobbing
+  // Gentle hydrodynamic heave on calm water + buoyant splash-out cushion at waterfall base
   const waveBob =
-    Math.sin(elapsed * 1.9 + z * 0.25) * 0.055 +
-    Math.cos(elapsed * 1.15 - z * 0.18) * 0.035;
-  const y = surfaceY + 0.06 + waveBob;
+    (Math.sin(elapsed * 1.9 + z * 0.25) * 0.055 +
+      Math.cos(elapsed * 1.15 - z * 0.18) * 0.035) *
+    (1 - plungeFactor * 0.6);
+  const y = surfaceY + 0.08 + waveBob + boatPlunge * 0.22;
 
-  // Yaw aligned along the river tangent (boat bow points along -Z)
+  // Yaw aligned cleanly along the river tangent (bow points along -Z)
   const dx = xAhead - x;
-  const dz = zAhead - z; // -3.2
+  const dz = zAhead - z;
   const yaw = Math.atan2(-dx, -dz);
 
-  // Pitch responds naturally to river swells and smoothly tilts down on waterfall crests
-  const rawSlope = (waterYAhead - waterY) / Math.abs(dz);
-  const clampedSlope = Math.max(-0.62, Math.min(0.32, rawSlope));
-  const wavePitch = Math.cos(elapsed * 1.7 + z * 0.22) * 0.028;
-  const pitch = Math.atan(clampedSlope) * 0.72 + wavePitch;
+  // Centered ballistic slope gives smooth, realistic nose-down waterfall dive (~ -44 deg) and smooth recovery
+  const centeredSlope = (waterYAhead - waterYBack) / 4.8;
+  const rawPitch = Math.atan(centeredSlope) * 0.66;
+  const wavePitch =
+    Math.cos(elapsed * 1.7 + z * 0.22) * 0.026 * (1 - plungeFactor * 0.7);
+  const pitch = Math.max(-0.82, Math.min(0.28, rawPitch)) + wavePitch;
 
-  // Soft side-to-side buoyancy roll synchronized with calm rowing cadence
+  // Soft side-to-side buoyancy roll synchronized with calm rowing (stabilizes straight during waterfall drop)
   const rowingPhase = elapsed * 1.45 + progress * 0.22;
   const roll =
-    Math.sin(elapsed * 1.25 + z * 0.15) * 0.045 +
-    Math.sin(rowingPhase) * 0.025;
+    (Math.sin(elapsed * 1.25 + z * 0.15) * 0.042 +
+      Math.sin(rowingPhase) * 0.022) *
+    (1 - plungeFactor * 0.72);
 
-  // Smoothly keep boat visible on all navigable waters and gently dim only on brief dry ridge sandbars
   const basin = getLakeBasinFactor(z);
   const visibleAlpha = smoothstep01(0.12, 0.45, basin);
 
@@ -315,6 +330,7 @@ export function sampleBoatPose(progress: number, elapsed: number): BoatPose {
     roll,
     visibleAlpha,
     rowingPhase,
+    plungeFactor,
   };
 }
 

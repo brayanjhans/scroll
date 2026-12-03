@@ -603,6 +603,39 @@ export function createRowboatWithTraveler(
     boatPivot.add(cap);
   }
 
+  // Coiled hemp mooring rope resting neatly on the bow thwart seat
+  const ropeMat = new THREE.MeshStandardMaterial({
+    color: 0x9c8260,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.22,
+  });
+  disposables.push(ropeMat);
+  for (let r = 0; r < 3; r++) {
+    const coil = new THREE.Mesh(
+      new THREE.TorusGeometry(0.11 + r * 0.032, 0.017, 7, 16),
+      ropeMat
+    );
+    coil.rotation.x = Math.PI / 2;
+    coil.position.set(-0.22, 0.39 + r * 0.008, -1.04);
+    boatPivot.add(coil);
+  }
+
+  // Weathered leather traveler's satchel resting beside the rower on the bench
+  const satchel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.18, 0.14),
+    leatherMat
+  );
+  satchel.position.set(0.42, 0.45, 0.16);
+  satchel.rotation.y = -0.22;
+  boatPivot.add(satchel);
+  const satchelBuckle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 0.05, 0.02),
+    warmBrassMat
+  );
+  satchelBuckle.position.set(0.42, 0.45, 0.235);
+  boatPivot.add(satchelBuckle);
+
   // Twin brass oarlocks mounted on gunwales
   const oarlockZ = -0.18;
   const oarlockX = 0.69;
@@ -959,20 +992,23 @@ export function createRowboatWithTraveler(
     lanternGroup.rotation.z = -pose.roll * 1.35 + Math.sin(elapsed * 2.3) * 0.04;
     lanternGroup.rotation.x = -pose.pitch * 0.8 + Math.cos(elapsed * 1.9) * 0.03;
 
-    // Calm, authentic rowing cycle: smooth sweep + dip into river + feather lift
+    // Calm rowing cadence on flat rivers; during a waterfall plunge, cleanly tuck & raise both oars
+    // alongside the hull while the traveler braces back naturally with gravity!
+    const pFactor = pose.plungeFactor;
     const phase = pose.rowingPhase;
-    const sweep = Math.sin(phase); // -1..+1 fore-aft rowing sweep
-    const dip = Math.cos(phase); // blade down in water during pull, raised slightly during recovery
+    const sweep = Math.sin(phase) * (1 - pFactor * 0.9);
+    const dip = Math.cos(phase) * (1 - pFactor * 0.9);
 
-    // Left oar: +Y yaw sweeps blade aft, -Z roll dips blade into water
-    leftOarPivot.rotation.set(0, sweep * 0.34, 0.24 - dip * 0.14);
-    // Right oar mirrored
-    rightOarPivot.rotation.set(0, -sweep * 0.34, -0.24 + dip * 0.14);
+    const leftYaw = sweep * 0.34 - pFactor * 0.72;
+    const leftRoll = 0.24 - dip * 0.14 - pFactor * 0.22;
+    leftOarPivot.rotation.set(0, leftYaw, leftRoll);
+    rightOarPivot.rotation.set(0, -leftYaw, -leftRoll);
 
-    // Subtle human breathing, rowing torso lean, and curious gaze admiring the canyon walls
-    torsoPivot.rotation.x = -0.04 - sweep * 0.075;
-    headPivot.rotation.y = Math.sin(elapsed * 0.38) * 0.24;
-    headPivot.rotation.x = 0.04 + Math.sin(elapsed * 0.55) * 0.06;
+    // Subtle rowing torso lean normally; bracing lean back & peering down the drop during waterfall plunge
+    torsoPivot.rotation.x = -0.04 - sweep * 0.075 + pFactor * 0.26;
+    headPivot.rotation.y = Math.sin(elapsed * 0.38) * 0.24 * (1 - pFactor * 0.75);
+    headPivot.rotation.x =
+      0.04 + Math.sin(elapsed * 0.55) * 0.06 - pFactor * 0.22;
 
     // Keep both hands & forearms naturally gripping the moving wooden oar handles!
     boatPivot.updateMatrixWorld(true);

@@ -920,38 +920,38 @@ function buildSplashGeometry(
     const isFallingSpray = rng() < 0.56;
 
     if (isFallingSpray) {
-      // Gravity-accelerating free-fall water spray streaks launched right off the sheer cliff brink!
+      // Gravity-accelerating free-fall water spray streaks launched cleanly off the curved waterfall lip
       const uTarget = isTier2
-        ? 0.358 + rng() * 0.008
-        : 0.163 + rng() * 0.007;
+        ? 0.352 + rng() * 0.014
+        : 0.158 + rng() * 0.012;
       const baseZ = VALLEY_LOOP_LENGTH * (1 - uTarget);
-      positions[i * 3] = (rng() * 2 - 1) * (isTier2 ? 10.5 : 8.8);
-      positions[i * 3 + 1] = 0.4 + rng() * 1.4;
+      positions[i * 3] = (rng() * 2 - 1) * (isTier2 ? 10.0 : 8.2);
+      positions[i * 3 + 1] = 0.2 + rng() * 0.9;
       positions[i * 3 + 2] = baseZ;
 
-      scales[i] = 0.55 + rng() * 1.15;
+      scales[i] = 0.48 + rng() * 0.92;
       seeds[i] = rng();
 
-      vels[i * 3] = (rng() * 2 - 1) * 3.4;
-      // Negative velocity triggers gravity-accelerated vertical free-fall mode in createSplashShaderMaterial!
+      vels[i * 3] = (rng() * 2 - 1) * 2.2;
+      // Negative velocity triggers gravity-accelerated vertical free-fall mode in createSplashShaderMaterial
       vels[i * 3 + 1] = isTier2 ? -(54.0 + rng() * 16.0) : -(38.0 + rng() * 12.0);
-      vels[i * 3 + 2] = -(7.2 + rng() * 5.8);
+      vels[i * 3 + 2] = -(18.5 + rng() * 7.5);
     } else {
-      // Upward-billowing churning vapour mist clouds & splash bursts erupting from both deep plunge pools!
+      // Upward-billowing churning vapour mist clouds & splash bursts erupting from both deep plunge pools
       const uTarget = isTier2
-        ? 0.374 + rng() * 0.028
-        : 0.176 + rng() * 0.022;
+        ? 0.396 + rng() * 0.032
+        : 0.192 + rng() * 0.026;
       const baseZ = VALLEY_LOOP_LENGTH * (1 - uTarget);
-      positions[i * 3] = (rng() * 2 - 1) * (isTier2 ? 13.0 : 10.5);
-      positions[i * 3 + 1] = 0.5 + rng() * 4.0;
+      positions[i * 3] = (rng() * 2 - 1) * (isTier2 ? 12.5 : 10.0);
+      positions[i * 3 + 1] = 0.4 + rng() * 3.4;
       positions[i * 3 + 2] = baseZ;
 
-      scales[i] = 0.95 + rng() * 1.85;
+      scales[i] = 0.88 + rng() * 1.65;
       seeds[i] = 0.45 + rng() * 0.55;
 
-      vels[i * 3] = (rng() * 2 - 1) * 5.8;
-      vels[i * 3 + 1] = 6.2 + rng() * 8.4; // towering rising abyssal mist plumes
-      vels[i * 3 + 2] = -(2.4 + rng() * 5.2);
+      vels[i * 3] = (rng() * 2 - 1) * 5.0;
+      vels[i * 3 + 1] = 5.4 + rng() * 7.2;
+      vels[i * 3 + 2] = -(2.4 + rng() * 4.6);
     }
   }
 
@@ -1240,19 +1240,21 @@ export class ValleyEngine {
       plungeZ: number,
       lipBow: number
     ): THREE.PlaneGeometry => {
-      const geo = new THREE.PlaneGeometry(w, h, 18, 34);
+      const geo = new THREE.PlaneGeometry(w, h, 18, 36);
       const posAttr = geo.attributes.position as THREE.BufferAttribute;
       for (let vi = 0; vi < posAttr.count; vi++) {
         const px = posAttr.getX(vi);
         const py = posAttr.getY(vi);
-        const tFall = 1 - (py + h * 0.5) / h; // 0 at rocky top brink -> 1 at deep plunge pool
-        // Authentic gravity ballistic trajectory: arches cleanly forward off the rock lip, then drops nearly vertically!
-        const horizProj = Math.pow(tFall, 0.52);
-        const fallZ = lipZ + (plungeZ - lipZ) * horizProj;
-        const centerBow = Math.cos((px / (w * 0.5)) * Math.PI * 0.5) * lipBow;
-        // Organic irregular boulder-carved lip indentation across width
-        const lipNotch = Math.sin(px * 0.95) * 0.42 * (1 - tFall);
-        posAttr.setZ(vi, fallZ - centerBow * horizProj + lipNotch);
+        const tFall = Math.max(0, Math.min(1, 1 - (py + h * 0.5) / h)); // 0 at curved brink -> 1 at plunge pool
+        // Exact analytical inverse of cubic smoothstep(s) so the volumetric mist veils hug the ballistic water sheet seamlessly!
+        const sCurve = 0.5 - Math.sin(Math.asin(1 - 2 * tFall) / 3);
+        const fallZ = lipZ + (plungeZ - lipZ) * sCurve;
+        const midArc = Math.sin(tFall * Math.PI);
+        const centerBow =
+          Math.cos((px / (w * 0.5)) * Math.PI * 0.5) * lipBow * (0.35 + 0.65 * midArc);
+        // Subtle organic boulder-carved lip ripple across width
+        const lipNotch = Math.sin(px * 0.85) * 0.28 * (1 - tFall);
+        posAttr.setZ(vi, fallZ - centerBow + lipNotch);
       }
       geo.computeVertexNormals();
       return geo;
@@ -1278,16 +1280,14 @@ export class ValleyEngine {
       return geo;
     };
 
-    // 3 Depth-Layered Volumetric Curtains per Main Drop (Tier 1: 45u drop [109.65 -> 64.65], Tier 2: 65u abyssal drop [64.65 -> -0.35])
+    // 2 Recessed Volumetric Spray Veils per Main Drop emerging smoothly from mid-fall into the plunge mist (never bleeding onto the brink lip!)
     const mainWaterfallSpecs = [
-      // Tier 1 (u: 0.165 -> 0.177 in 720u world, span 8.64u, mid u = 0.171, exact midY = 87.15)
-      { u: 0.171, exactMidY: 87.15, width: 17.5, height: 48.0, lipZ: 4.3, plungeZ: -4.2, lipBow: 1.0, lateralOffset: 0.0, mat: innerCascadeMat, order: 0 },
-      { u: 0.171, exactMidY: 87.0, width: 19.0, height: 48.5, lipZ: 4.1, plungeZ: -6.2, lipBow: 2.2, lateralOffset: 0.2, mat: primaryCascadeMat, order: 1 },
-      { u: 0.171, exactMidY: 86.4, width: 20.5, height: 47.5, lipZ: 3.8, plungeZ: -8.6, lipBow: 3.4, lateralOffset: -0.2, mat: outerMistCascadeMat, order: 2 },
-      // Tier 2 Colossal Abyssal Drop (u: 0.360 -> 0.375 in 720u world, span 10.8u, mid u = 0.3675, exact midY = 32.15)
-      { u: 0.3675, exactMidY: 32.15, width: 21.0, height: 69.0, lipZ: 5.4, plungeZ: -5.2, lipBow: 1.4, lateralOffset: 0.0, mat: innerCascadeMat, order: 0 },
-      { u: 0.3675, exactMidY: 31.8, width: 23.0, height: 69.5, lipZ: 5.2, plungeZ: -7.8, lipBow: 2.8, lateralOffset: -0.3, mat: primaryCascadeMat, order: 1 },
-      { u: 0.3675, exactMidY: 31.0, width: 25.0, height: 68.5, lipZ: 4.8, plungeZ: -10.8, lipBow: 4.2, lateralOffset: 0.3, mat: outerMistCascadeMat, order: 2 },
+      // Tier 1 (u: 0.158 -> 0.194, mid u = 0.176; veils emerge gently from y = 98 down to 63, well clear of the curved upper lip!)
+      { u: 0.176, exactMidY: 80.5, width: 18.8, height: 34.0, lipZ: 3.2, plungeZ: -13.6, lipBow: 1.4, lateralOffset: 0.0, mat: primaryCascadeMat, order: 1 },
+      { u: 0.176, exactMidY: 79.0, width: 20.6, height: 33.0, lipZ: 2.0, plungeZ: -15.2, lipBow: 2.4, lateralOffset: -0.2, mat: outerMistCascadeMat, order: 2 },
+      // Tier 2 Colossal Abyssal Drop (u: 0.352 -> 0.399, mid u = 0.3755; veils emerge gently from y = 52 down to -1!)
+      { u: 0.3755, exactMidY: 25.5, width: 22.5, height: 52.0, lipZ: 4.5, plungeZ: -17.5, lipBow: 1.8, lateralOffset: 0.0, mat: primaryCascadeMat, order: 1 },
+      { u: 0.3755, exactMidY: 24.0, width: 24.6, height: 50.0, lipZ: 3.0, plungeZ: -19.4, lipBow: 2.8, lateralOffset: 0.25, mat: outerMistCascadeMat, order: 2 },
     ];
     for (const mw of mainWaterfallSpecs) {
       const geo = buildMainParabolicCurtainGeo(
@@ -1478,14 +1478,14 @@ export class ValleyEngine {
 
       const isTier2 = i >= 11;
       const uTarget = isTier2
-        ? 0.371 + ((i - 11) / 13) * 0.036 + mistRng() * 0.005
-        : 0.173 + (i / 11) * 0.028 + mistRng() * 0.005;
+        ? 0.395 + ((i - 11) / 13) * 0.036 + mistRng() * 0.005
+        : 0.191 + (i / 11) * 0.028 + mistRng() * 0.005;
       const baseZ = VALLEY_LOOP_LENGTH * (1 - uTarget);
       this.lakeMists.push({
         sprite,
         baseZ,
         lateralX: (mistRng() * 2 - 1) * 11.5,
-        heightOffset: 4.5 + mistRng() * (isTier2 ? 15.0 : 10.5),
+        heightOffset: 4.2 + mistRng() * (isTier2 ? 14.5 : 10.0),
         baseOpacity: mat.opacity,
         phase: mistRng() * Math.PI * 2,
       });
@@ -1721,11 +1721,11 @@ export class ValleyEngine {
     this.camera.lookAt(this._lookTarget);
     this.camera.rotation.z += this.smoothBank;
 
-    // Sweeping FOV depth expansion as you peer over and descend the 36-unit two-tier waterfall canyon
+    // Controlled FOV depth expansion as you descend both waterfall canyons (ordered, crisp framing)
     const targetFov =
       56 +
-      state.speedNormalized * 4.4 +
-      this.smoothWaterfall * 8.4 -
+      state.speedNormalized * 4.0 +
+      this.smoothWaterfall * 5.0 -
       state.hoverFactor * 2.4;
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov = damp(this.camera.fov, targetFov, 4.2, dt);

@@ -199,17 +199,17 @@ test('valley topography carves continuous navigable river & lake basins while ri
   assert.ok(dryFlankPoints > 300, 'valley flanks should form dry forested hillsides above water');
 });
 
-test('two-tier sheer waterfall canyon drops 110 units near-vertically with vertigo overhang framing across 720u ecosystem', () => {
+test('two-tier ballistic waterfall canyon drops 110 units smoothly with synchronized camera & boat plunge across 720u ecosystem', () => {
   const upperCam = sampleCameraPath(20); // u ~ 0.028 (Zone 1 upper headwaters +110)
-  const tier1Overhang = sampleCameraPath(126.7); // u ~ 0.176 (overhanging 45u Tier 1 precipice)
+  const tier1Plunge = sampleCameraPath(122.5); // u ~ 0.170 (mid-plunge down 45u Tier 1 waterfall)
   const midBasin = sampleCameraPath(195); // u ~ 0.271 (Zone 3 deep cypress gorge +65)
-  const tier2Overhang = sampleCameraPath(269.3); // u ~ 0.374 (overhanging 65u Tier 2 abyss)
+  const tier2Plunge = sampleCameraPath(263.5); // u ~ 0.366 (mid-plunge down 65u Tier 2 abyss)
   const plungeLagoon = sampleCameraPath(380); // u ~ 0.528 (Zone 5 vast mirror sanctuary lake 0.0)
 
   assert.equal(VALLEY_LOOP_LENGTH, 720, 'ecosystem loop should span 720 units');
   assert.ok(
     upperCam.y - midBasin.y > 42.0,
-    'Tier 1 sheer waterfall should drop ~45 units to the deep cypress gorge'
+    'Tier 1 waterfall should drop ~45 units to the deep cypress gorge'
   );
   assert.ok(
     midBasin.y - plungeLagoon.y > 62.0,
@@ -217,25 +217,20 @@ test('two-tier sheer waterfall canyon drops 110 units near-vertically with verti
   );
   assert.ok(
     upperCam.y - plungeLagoon.y > 106.0,
-    'total two-tier sheer cascade descent should exceed 106 units of vertical depth'
+    'total two-tier cascade descent should exceed 106 units of vertical depth'
   );
   assert.ok(
-    getCascadeSlope(-123.12) > 5.5 && getCascadeSlope(-264.6) > 6.5,
-    'both waterfall cliffs should be near-vertical (~83+ deg sheer drops), not shallow ramps'
+    getCascadeSlope(-126.72) > 2.2 && getCascadeSlope(-270.36) > 2.5,
+    'both waterfall faces should be steep ballistic drops (~69-71 deg)'
   );
   assert.ok(
-    tier1Overhang.waterfallFactor > 0.7 && tier2Overhang.waterfallFactor > 0.7,
-    'camera should enter waterfall overhang descent mode on both sheer precipices'
+    tier1Plunge.waterfallFactor > 0.7 && tier2Plunge.waterfallFactor > 0.7,
+    'camera should enter synchronized waterfall plunge mode on both drops'
   );
   assert.ok(
-    tier1Overhang.y - getWaterSurfaceY(tier1Overhang.z) > 18.0 &&
-      tier2Overhang.y - getWaterSurfaceY(tier2Overhang.z) > 24.0,
-    'camera should hover out over the sheer cliff lip with dramatic open-air vertigo clearance'
-  );
-  assert.ok(
-    tier1Overhang.lookY < tier1Overhang.y - 28.0 &&
-      tier2Overhang.lookY < tier2Overhang.y - 42.0,
-    'camera should pitch steeply downward straight into both deep waterfall chasms'
+    tier1Plunge.lookY < tier1Plunge.y - 8.0 &&
+      tier2Plunge.lookY < tier2Plunge.y - 8.0,
+    'camera should pitch smoothly downward following the boat into both waterfall chasms'
   );
   assert.ok(
     Math.abs(upperCam.bank) < 0.09,
@@ -243,14 +238,14 @@ test('two-tier sheer waterfall canyon drops 110 units near-vertically with verti
   );
 });
 
-test('rowboat kinematics stay buoyantly seated on water ahead of camera with realistic bounded pitch and roll', () => {
+test('rowboat kinematics stay buoyantly seated on calm water and dive nose-down with braced oars on waterfall plunges', () => {
   for (const progress of [0, 35, 195, 360, 480]) {
     const cam = sampleCameraPath(progress);
     const pose = sampleBoatPose(progress, 4.2);
     const waterY = getWaterSurfaceY(pose.z);
 
     assert.ok(
-      pose.z < cam.z - 8 && pose.z > cam.z - 15,
+      pose.z < cam.z - 6 && pose.z > cam.z - 15,
       `boat at progress=${progress} should glide smoothly ahead of camera`
     );
     assert.ok(
@@ -263,9 +258,20 @@ test('rowboat kinematics stay buoyantly seated on water ahead of camera with rea
     );
     assert.ok(
       Math.abs(pose.pitch) < 0.55 && Math.abs(pose.roll) < 0.15,
-      'boat pitch and roll should remain smoothly bounded'
+      'calm-water boat pitch and roll should remain smoothly bounded'
     );
   }
+
+  // Verify realistic nose-down waterfall dive & oar bracing synchronization
+  const plungePose = sampleBoatPose(120.0, 2.0);
+  assert.ok(
+    plungePose.plungeFactor > 0.65,
+    'boat should engage plungeFactor > 0.65 during waterfall descent so oars brace cleanly'
+  );
+  assert.ok(
+    plungePose.pitch < -0.42,
+    'boat should tilt convincingly nose-down while descending the ballistic waterfall face'
+  );
 });
 
 
