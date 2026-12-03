@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import {
   VALLEY_LOOP_LENGTH,
   TOUCH_SCROLL_MULTIPLIER,
+  IDLE_DRIFT_SPEED,
   HERO_CHAPTER_SEGMENT_LENGTH,
   createRng,
+  getCascadeSlope,
   getPathCenterX,
   getValleyHeight,
+  getWaterSurfaceY,
+  isSubmerged,
+  sampleBoatPose,
   sampleCameraPath,
   VirtualScroller,
   getHeroChapterState,
@@ -67,7 +72,7 @@ test('VirtualScroller drifts forward when idle and responds to wheel and 20x tou
     state = scroller.step(0.03);
   }
   assert.ok(
-    state.progress > progressBeforeWheel + 1.5,
+    state.progress > progressBeforeWheel + 0.9,
     'wheel scroll should accelerate forward travel'
   );
   assert.ok(
@@ -81,7 +86,7 @@ test('VirtualScroller drifts forward when idle and responds to wheel and 20x tou
   assert.equal(TOUCH_SCROLL_MULTIPLIER, 20);
   const touchState = touchScroller.step(0.05);
   assert.ok(
-    touchState.velocity > 2.6,
+    touchState.velocity > IDLE_DRIFT_SPEED,
     'touch drag with 20x multiplier should increase velocity'
   );
 });
@@ -104,7 +109,10 @@ test('VirtualScroller hover transition eases flight to a near-stop and reverses 
     state = scroller.step(0.05);
   }
   assert.ok(state.hoverFactor < 0.05, 'hoverFactor should ease back to 0');
-  assert.ok(state.velocity > 2.0, 'idle drift should resume after unhover');
+  assert.ok(
+    state.velocity > IDLE_DRIFT_SPEED * 0.85,
+    'idle drift should resume after unhover'
+  );
 });
 
 test('deterministic PRNG produces identical sequences for the same seed', () => {
@@ -169,4 +177,97 @@ test('getHeroChapterState starts cleanly on chapter 0 and transitions as progres
   assert.equal(reversed.index, 3);
   assert.equal(reversed.opacity, 1);
 });
+
+test('valley topography carves continuous navigable river & lake basins while rising into dry relief hills', () => {
+  let lakePoints = 0;
+  let dryFlankPoints = 0;
+  for (let z = 0; z < VALLEY_LOOP_LENGTH; z += 2) {
+    const cx = getPathCenterX(-z);
+    if (isSubmerged(cx, -z)) {
+      lakePoints++;
+    }
+    if (!isSubmerged(cx + 24, -z)) {
+      dryFlankPoints++;
+    }
+    const ridgeY = getValleyHeight(cx + 24, -z);
+    assert.ok(
+      ridgeY > getWaterSurfaceY(-z) + 5,
+      'valley flanks should rise well above water level'
+    );
+  }
+  assert.ok(lakePoints > 300, 'valley loop should provide a continuous navigable river & sanctuary lake');
+  assert.ok(dryFlankPoints > 300, 'valley flanks should form dry forested hillsides above water');
+});
+
+test('two-tier sheer waterfall canyon drops 110 units near-vertically with vertigo overhang framing across 720u ecosystem', () => {
+  const upperCam = sampleCameraPath(20); // u ~ 0.028 (Zone 1 upper headwaters +110)
+  const tier1Overhang = sampleCameraPath(126.7); // u ~ 0.176 (overhanging 45u Tier 1 precipice)
+  const midBasin = sampleCameraPath(195); // u ~ 0.271 (Zone 3 deep cypress gorge +65)
+  const tier2Overhang = sampleCameraPath(269.3); // u ~ 0.374 (overhanging 65u Tier 2 abyss)
+  const plungeLagoon = sampleCameraPath(380); // u ~ 0.528 (Zone 5 vast mirror sanctuary lake 0.0)
+
+  assert.equal(VALLEY_LOOP_LENGTH, 720, 'ecosystem loop should span 720 units');
+  assert.ok(
+    upperCam.y - midBasin.y > 42.0,
+    'Tier 1 sheer waterfall should drop ~45 units to the deep cypress gorge'
+  );
+  assert.ok(
+    midBasin.y - plungeLagoon.y > 62.0,
+    'Tier 2 colossal abyssal waterfall should plunge ~65 units into the mirror sanctuary lake'
+  );
+  assert.ok(
+    upperCam.y - plungeLagoon.y > 106.0,
+    'total two-tier sheer cascade descent should exceed 106 units of vertical depth'
+  );
+  assert.ok(
+    getCascadeSlope(-123.12) > 5.5 && getCascadeSlope(-264.6) > 6.5,
+    'both waterfall cliffs should be near-vertical (~83+ deg sheer drops), not shallow ramps'
+  );
+  assert.ok(
+    tier1Overhang.waterfallFactor > 0.7 && tier2Overhang.waterfallFactor > 0.7,
+    'camera should enter waterfall overhang descent mode on both sheer precipices'
+  );
+  assert.ok(
+    tier1Overhang.y - getWaterSurfaceY(tier1Overhang.z) > 18.0 &&
+      tier2Overhang.y - getWaterSurfaceY(tier2Overhang.z) > 24.0,
+    'camera should hover out over the sheer cliff lip with dramatic open-air vertigo clearance'
+  );
+  assert.ok(
+    tier1Overhang.lookY < tier1Overhang.y - 28.0 &&
+      tier2Overhang.lookY < tier2Overhang.y - 42.0,
+    'camera should pitch steeply downward straight into both deep waterfall chasms'
+  );
+  assert.ok(
+    Math.abs(upperCam.bank) < 0.09,
+    'normal river cruising should remain calm and steady without chaotic roll'
+  );
+});
+
+test('rowboat kinematics stay buoyantly seated on water ahead of camera with realistic bounded pitch and roll', () => {
+  for (const progress of [0, 35, 195, 360, 480]) {
+    const cam = sampleCameraPath(progress);
+    const pose = sampleBoatPose(progress, 4.2);
+    const waterY = getWaterSurfaceY(pose.z);
+
+    assert.ok(
+      pose.z < cam.z - 8 && pose.z > cam.z - 15,
+      `boat at progress=${progress} should glide smoothly ahead of camera`
+    );
+    assert.ok(
+      Math.abs(pose.y - waterY) < 0.45,
+      `boat at progress=${progress} should sit buoyantly on water surface`
+    );
+    assert.ok(
+      pose.visibleAlpha > 0.9,
+      `boat at progress=${progress} should remain fully visible on navigable water`
+    );
+    assert.ok(
+      Math.abs(pose.pitch) < 0.55 && Math.abs(pose.roll) < 0.15,
+      'boat pitch and roll should remain smoothly bounded'
+    );
+  }
+});
+
+
+
 

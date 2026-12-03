@@ -62,6 +62,8 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     const skipIntro = params.get('autostart') === '1';
+    const rawProgress = Number(params.get('progress'));
+    const initialProgress = Number.isFinite(rawProgress) ? rawProgress : 0;
     const reduceMotion = window.matchMedia?.(
       '(prefers-reduced-motion: reduce)'
     ).matches;
@@ -71,6 +73,7 @@ export default function App() {
     const engine = new ValleyEngine(rootEl, {
       vignetteEl: vignetteRef.current,
       skipIntro,
+      initialProgress,
       onLoaded: () => {
         setLoaded(true);
       },
