@@ -164,7 +164,7 @@ export class VirtualScroller {
   }
 
   step(rawDt: number): ScrollerState {
-    const dt = Math.max(0.001, Math.min(0.08, rawDt));
+    const dt = Math.max(0.001, Math.min(0.15, rawDt));
 
     if (!this.introDone) {
       this.introProgress = Math.min(
@@ -210,3 +210,61 @@ export class VirtualScroller {
     };
   }
 }
+
+export const HERO_CHAPTER_SEGMENT_LENGTH = 14;
+
+export interface HeroChapterState {
+  index: number;
+  localT: number;
+  opacity: number;
+  translateY: number;
+  scale: number;
+}
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Maps continuous valley travel progress (positive or negative) to a seamless looping
+ * editorial chapter index plus smooth compositor-friendly opacity, vertical drift, and scale.
+ */
+export function getHeroChapterState(
+  progress: number,
+  chapterCount: number,
+  segmentLength = HERO_CHAPTER_SEGMENT_LENGTH
+): HeroChapterState {
+  const count = Math.max(1, Math.floor(chapterCount));
+  const totalSpan = count * segmentLength;
+  // Offset so progress = 0 lands squarely in Chapter 0's full-opacity plateau
+  const shifted = progress + segmentLength * 0.24;
+  const wrapped = ((shifted % totalSpan) + totalSpan) % totalSpan;
+
+  const index = Math.min(count - 1, Math.floor(wrapped / segmentLength));
+  const localT = (wrapped - index * segmentLength) / segmentLength;
+
+  const fadeIn = smoothstep01(0.0, 0.14, localT);
+  const fadeOut = 1 - smoothstep01(0.84, 1.0, localT);
+  const opacity = fadeIn * fadeOut;
+
+  // Gentle vertical float as the camera glides forward through each chapter
+  let translateY = 0;
+  if (localT < 0.14) {
+    translateY = (1 - fadeIn) * 24;
+  } else if (localT > 0.84) {
+    translateY = -(1 - fadeOut) * 24;
+  }
+
+  // Whisper-subtle perspective scale matching forward valley movement
+  const scale = 0.975 + localT * 0.045;
+
+  return {
+    index,
+    localT,
+    opacity,
+    translateY,
+    scale,
+  };
+}
+

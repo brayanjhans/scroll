@@ -1,17 +1,60 @@
 import { useEffect, useRef, useState } from 'react';
 import { ValleyEngine } from './valley/ValleyEngine';
+import { getHeroChapterState } from './valley/math';
 import { SheetSection, StudioSheet } from './components/StudioSheet';
+
+interface HeroChapter {
+  headline: string;
+  captionLine1: string;
+  captionLine2: string;
+  ctaLabel: string;
+  targetSheet: SheetSection;
+}
+
+const HERO_CHAPTERS: HeroChapter[] = [
+  {
+    headline: 'Grown, not built.',
+    captionLine1: 'Rooted in nature.',
+    captionLine2: 'Built for what’s next.',
+    ctaLabel: 'See our work',
+    targetSheet: 'work',
+  },
+  {
+    headline: 'Shaped by light.',
+    captionLine1: 'Quiet digital worlds.',
+    captionLine2: 'Designed to breathe.',
+    ctaLabel: 'Explore our work',
+    targetSheet: 'work',
+  },
+  {
+    headline: 'Made to endure.',
+    captionLine1: 'Living brand systems.',
+    captionLine2: 'Crafted with care.',
+    ctaLabel: 'About Fernhollow',
+    targetSheet: 'about',
+  },
+  {
+    headline: 'Wander further.',
+    captionLine1: 'Every seed begins',
+    captionLine2: 'with a conversation.',
+    ctaLabel: 'Start a conversation',
+    targetSheet: 'contact',
+  },
+];
 
 export default function App() {
   const valleyRootRef = useRef<HTMLDivElement | null>(null);
   const vignetteRef = useRef<HTMLDivElement | null>(null);
+  const heroCopyRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ValleyEngine | null>(null);
   const introShownRef = useRef(false);
+  const chapterIndexRef = useRef(0);
 
   const [loaded, setLoaded] = useState(false);
   const [uiVisible, setUiVisible] = useState(false);
   const [soundPlaying, setSoundPlaying] = useState(false);
   const [activeSheet, setActiveSheet] = useState<SheetSection | null>(null);
+  const [chapterIndex, setChapterIndex] = useState(0);
 
   useEffect(() => {
     const rootEl = valleyRootRef.current;
@@ -19,6 +62,11 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     const skipIntro = params.get('autostart') === '1';
+    const reduceMotion = window.matchMedia?.(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+
+    rootEl.dataset.chapter = '0';
 
     const engine = new ValleyEngine(rootEl, {
       vignetteEl: vignetteRef.current,
@@ -30,6 +78,26 @@ export default function App() {
         if (!introShownRef.current) {
           introShownRef.current = true;
           setUiVisible(true);
+        }
+      },
+      onProgress: (progress: number) => {
+        const chapterState = getHeroChapterState(
+          progress,
+          HERO_CHAPTERS.length
+        );
+
+        if (chapterState.index !== chapterIndexRef.current) {
+          chapterIndexRef.current = chapterState.index;
+          rootEl.dataset.chapter = String(chapterState.index);
+          setChapterIndex(chapterState.index);
+        }
+
+        const copyEl = heroCopyRef.current;
+        if (copyEl) {
+          copyEl.style.opacity = chapterState.opacity.toFixed(3);
+          if (!reduceMotion) {
+            copyEl.style.transform = `translate3d(0, ${chapterState.translateY.toFixed(1)}px, 0) scale(${chapterState.scale.toFixed(4)})`;
+          }
         }
       },
     });
@@ -74,6 +142,9 @@ export default function App() {
       engineRef.current?.stopHoverTransition();
     }
   };
+
+  const activeChapter = HERO_CHAPTERS[chapterIndex] ?? HERO_CHAPTERS[0];
+  const formattedChapter = `${String(chapterIndex + 1).padStart(2, '0')} / ${String(HERO_CHAPTERS.length).padStart(2, '0')}`;
 
   return (
     <>
@@ -128,20 +199,22 @@ export default function App() {
 
         <main>
           <section className={`hero${activeSheet ? ' dimmed' : ''}`}>
-            <h1>Grown, not built.</h1>
-            <p className="cap">
-              Rooted in nature.
-              <br />
-              Built for what’s next.
-            </p>
+            <div className="hero-copy" ref={heroCopyRef} aria-live="polite">
+              <h1>{activeChapter.headline}</h1>
+              <p className="cap">
+                {activeChapter.captionLine1}
+                <br />
+                {activeChapter.captionLine2}
+              </p>
+            </div>
             <button
               type="button"
               className="go"
               id="go"
-              aria-label="See our work"
+              aria-label={activeChapter.ctaLabel}
               onPointerEnter={handleGoPointerEnter}
               onPointerLeave={handleGoPointerLeave}
-              onClick={() => setActiveSheet('work')}
+              onClick={() => setActiveSheet(activeChapter.targetSheet)}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 12h16M14 6l6 6-6 6" />
@@ -151,6 +224,8 @@ export default function App() {
         </main>
 
         <div className="corner">
+          <span className="chapter-counter">{formattedChapter}</span>
+          <i aria-hidden="true" />
           <span>Scroll to wander</span>
           <i aria-hidden="true" />
           <button

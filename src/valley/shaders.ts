@@ -82,6 +82,7 @@ export function createFloraShaderMaterial(
       varying float vCursorGlow;
       varying float vHover;
       varying float vSparkle;
+      varying float vBokeh;
 
       void main() {
         // Wrap Z seamlessly inside [uCameraZ - (uLoopLength - 22.0), uCameraZ + 22.0]
@@ -115,8 +116,8 @@ export function createFloraShaderMaterial(
         float viewDist = -mvPosition.z;
 
         // Distance-based blooming: flowers bloom as they approach; leaves grow in further back
-        float flowerBloom = mix(0.24, 1.05, smoothstep(112.0, 20.0, viewDist));
-        float leafBloom = mix(0.36, 1.04, smoothstep(130.0, 44.0, viewDist));
+        float flowerBloom = mix(0.24, 1.08, smoothstep(112.0, 20.0, viewDist));
+        float leafBloom = mix(0.38, 1.08, smoothstep(130.0, 42.0, viewDist));
         float growth = mix(flowerBloom, leafBloom, uIsLeaf);
 
         // Intro bloom reveal
@@ -142,24 +143,33 @@ export function createFloraShaderMaterial(
 
         gl_Position = clipPos;
 
-        // Compute point size in pixels
+        // Photographic depth-of-field bokeh: soft lens blur very close to camera & far horizon
+        float nearBokeh = 1.0 - smoothstep(4.5, 13.5, viewDist);
+        float farBokeh = smoothstep(54.0, 108.0, viewDist) * 0.55;
+        vBokeh = clamp(nearBokeh + farBokeh, 0.0, 1.0);
+
+        // Compute point size in pixels (larger so macro petals & veins shine)
         float resScale = (uResolution.y / 900.0) * uPixelRatio;
-        float hoverSizeScale = mix(1.0, 0.38 + aSeed * 0.3, hEase);
-        float cursorSizeBoost = 1.0 + vCursorGlow * 0.24;
-        float sizePx = (aScale * growth * hoverSizeScale * cursorSizeBoost * 335.0 * resScale) / max(2.2, viewDist);
-        gl_PointSize = clamp(sizePx, 2.0, 138.0 * uPixelRatio);
+        float hoverSizeScale = mix(1.0, 0.36 + aSeed * 0.28, hEase);
+        float cursorSizeBoost = 1.0 + vCursorGlow * 0.22;
+        float bokehExpand = 1.0 + nearBokeh * 0.24;
+        float baseScale = mix(385.0, 445.0, uIsLeaf);
+        float sizePx = (aScale * growth * hoverSizeScale * cursorSizeBoost * bokehExpand * baseScale * resScale) / max(2.4, viewDist);
+        gl_PointSize = clamp(sizePx, 2.0, 158.0 * uPixelRatio);
 
         // Smooth near & far fade
-        float nearFade = smoothstep(3.4, 9.2, viewDist);
+        float nearFade = smoothstep(3.6, 8.8, viewDist);
         float farFade = 1.0 - smoothstep(106.0, 136.0, viewDist);
         vAlpha = nearFade * farFade * introEase;
 
         // Depth fog factor
-        vFogFactor = smoothstep(22.0, 122.0, viewDist);
+        vFogFactor = smoothstep(24.0, 122.0, viewDist);
 
         vColor = aColor;
         vTile = aTile;
-        vRotation = aSeed * 6.28318 + sin(uTime * 0.35 + aSeed * 12.0) * 0.14;
+        // Organic botanical sway/tilt (keep ferns & three-quarter blossoms naturally upright-ish)
+        float maxTilt = mix(0.82, 0.55, uIsLeaf);
+        vRotation = (aSeed - 0.5) * 2.0 * maxTilt + sin(uTime * 0.42 + aSeed * 12.0) * 0.11;
         vHover = hEase;
         vSparkle = 0.72 + 0.28 * sin(uTime * (2.1 + aSeed * 2.5) + aSeed * 31.4);
       }
@@ -179,6 +189,16 @@ export function createFloraShaderMaterial(
       varying float vCursorGlow;
       varying float vHover;
       varying float vSparkle;
+      varying float vBokeh;
+
+      vec4 sampleTile(vec2 cellUv, float col, float row) {
+        vec2 clamped = clamp(cellUv, 0.02, 0.98);
+        vec2 uv = vec2(
+          (col + clamped.x) / uGridCols,
+          (row + clamped.y) / uGridRows
+        );
+        return texture2D(uAtlas, uv);
+      }
 
       void main() {
         if (vAlpha < 0.01) discard;
@@ -192,16 +212,20 @@ export function createFloraShaderMaterial(
           centered.x * s + centered.y * c
         ) + 0.5;
 
-        // Clamp within cell inset to prevent bleeding
-        vec2 cellUv = clamp(rotUv, 0.03, 0.97);
         float col = mod(vTile, uGridCols);
         float row = floor(vTile / uGridCols);
-        vec2 atlasUv = vec2(
-          (col + cellUv.x) / uGridCols,
-          (row + cellUv.y) / uGridRows
-        );
 
-        vec4 tex = texture2D(uAtlas, atlasUv);
+        // Crisp photographic macro sample + lightweight 4-tap lens bokeh blur when out of focus
+        vec4 tex = sampleTile(rotUv, col, row);
+        if (vBokeh > 0.08 && vHover < 0.85) {
+          float bRad = vBokeh * 0.042;
+          vec4 b1 = sampleTile(rotUv + vec2(bRad, bRad), col, row);
+          vec4 b2 = sampleTile(rotUv + vec2(-bRad, bRad), col, row);
+          vec4 b3 = sampleTile(rotUv + vec2(bRad, -bRad), col, row);
+          vec4 b4 = sampleTile(rotUv + vec2(-bRad, -bRad), col, row);
+          vec4 blurred = (tex * 1.4 + b1 + b2 + b3 + b4) / 5.4;
+          tex = mix(tex, blurred, vBokeh * 0.85);
+        }
 
         // Radial orb shape for dispersed hover particles
         float r = length(centered) * 2.0;
@@ -210,28 +234,38 @@ export function createFloraShaderMaterial(
         float orbAlpha = clamp(orbCore + orbHalo, 0.0, 1.0);
 
         float finalAlpha = mix(tex.a, orbAlpha, vHover * 0.94) * vAlpha;
-        if (finalAlpha < 0.018) discard;
+        if (finalAlpha < 0.02) discard;
 
-        // Velvety nocturnal flower shading + bioluminescent heart + cursor glow
-        vec3 baseCol = tex.rgb * vColor;
-        float centerGlow = exp(-r * r * 7.2) * (1.0 - uIsLeaf * 0.72);
-        vec3 warmLumen = vec3(1.0, 0.95, 0.84);
+        // Preserve authentic photographic petal hues with subtle moonlight tint variation
+        vec3 photoCol = tex.rgb * vColor;
 
-        vec3 litCol = baseCol * (0.94 + centerGlow * 0.62);
-        // Warm highlight when cursor approaches
-        litCol += mix(vColor, warmLumen, 0.55) * vCursorGlow * (1.05 - uIsLeaf * 0.4);
+        // Delicate nocturnal moonlight rim sheen along petal edges + warm luminous pollen core
+        float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+        float petalRim = smoothstep(0.32, 0.82, r) * smoothstep(0.18, 0.72, luma) * (1.0 - uIsLeaf * 0.45);
+        float centerLumen = exp(-r * r * 6.8) * (1.0 - uIsLeaf * 0.82);
 
-        // During hover dispersion, petals dissolve into luminous floating embers/spores
-        vec3 orbCol = mix(vColor * 1.38, warmLumen * 1.28, orbCore) * vSparkle;
+        vec3 moonRimColor = vec3(0.76, 0.86, 1.0);
+        vec3 warmLumen = vec3(1.0, 0.94, 0.80);
+
+        vec3 litCol = photoCol * (0.96 + centerLumen * 0.34);
+        litCol += moonRimColor * petalRim * 0.16;
+
+        // Warm bioluminescent highlight when cursor glides nearby
+        litCol += mix(photoCol, warmLumen, 0.48) * vCursorGlow * (0.92 - uIsLeaf * 0.4);
+
+        // During hover dispersion, real blossoms dissolve into luminous floating embers/spores
+        vec3 avgCol = mix(photoCol * 1.35, warmLumen * 1.25, 0.45);
+        vec3 orbCol = mix(avgCol, warmLumen * 1.32, orbCore) * vSparkle;
         vec3 colOut = mix(litCol, orbCol, vHover * 0.92);
 
-        // Atmospheric depth fog blending into moonlit indigo mist
+        // Atmospheric depth fog blending naturally into moonlit night valley mist
         float fogAmt = vFogFactor * (1.0 - vHover * 0.3);
-        colOut = mix(colOut, uFogColor * 1.15, fogAmt * 0.86);
+        colOut = mix(colOut, uFogColor * 1.2, fogAmt * 0.88);
 
-        // Soft velvety translucency so foreground blooms feel ethereal and text stays crisp
-        float typeAlpha = mix(0.84, 0.78, uIsLeaf);
-        gl_FragColor = vec4(colOut, finalAlpha * typeAlpha * (1.0 - vHover * uIsLeaf * 0.35));
+        // Slightly softer alpha on near-lens bokeh flowers for photographic depth
+        float bokehAlpha = 1.0 - vBokeh * 0.16;
+        float typeAlpha = mix(0.95, 0.86, uIsLeaf) * bokehAlpha;
+        gl_FragColor = vec4(colOut, finalAlpha * typeAlpha * (1.0 - vHover * uIsLeaf * 0.38));
       }
     `,
     transparent: true,

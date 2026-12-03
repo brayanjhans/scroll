@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   VALLEY_LOOP_LENGTH,
   TOUCH_SCROLL_MULTIPLIER,
+  HERO_CHAPTER_SEGMENT_LENGTH,
   createRng,
   getPathCenterX,
   getValleyHeight,
   sampleCameraPath,
   VirtualScroller,
+  getHeroChapterState,
 } from './math';
 import { validateInquiryForm } from '../utils/inquiry';
 
@@ -136,3 +138,35 @@ test('inquiry form validation catches empty/invalid fields and accepts valid inp
   assert.equal(good.valid, true);
   assert.deepEqual(good.errors, {});
 });
+
+test('getHeroChapterState starts cleanly on chapter 0 and transitions as progress advances', () => {
+  const start = getHeroChapterState(0, 4);
+  assert.equal(start.index, 0);
+  assert.equal(start.opacity, 1);
+  assert.equal(start.translateY, 0);
+
+  // Advancing one full segment lands cleanly in chapter 1
+  const chapter1 = getHeroChapterState(HERO_CHAPTER_SEGMENT_LENGTH, 4);
+  assert.equal(chapter1.index, 1);
+  assert.equal(chapter1.opacity, 1);
+
+  // Near the boundary between chapter 0 and chapter 1, opacity fades softly
+  const nearBoundary = getHeroChapterState(
+    HERO_CHAPTER_SEGMENT_LENGTH * 0.72,
+    4
+  );
+  assert.equal(nearBoundary.index, 0);
+  assert.ok(nearBoundary.opacity < 0.7, 'opacity should fade out near boundary');
+  assert.ok(nearBoundary.translateY < 0, 'departing copy should drift upward');
+
+  // Looping all the way through 4 chapters wraps smoothly back to chapter 0
+  const looped = getHeroChapterState(HERO_CHAPTER_SEGMENT_LENGTH * 4, 4);
+  assert.equal(looped.index, 0);
+  assert.equal(looped.opacity, 1);
+
+  // Scrolling backward below 0 wraps cleanly to the last chapter
+  const reversed = getHeroChapterState(-HERO_CHAPTER_SEGMENT_LENGTH, 4);
+  assert.equal(reversed.index, 3);
+  assert.equal(reversed.opacity, 1);
+});
+

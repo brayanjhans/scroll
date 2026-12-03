@@ -22,23 +22,19 @@ import {
 import { ValleyAudioStore } from './AudioEngine';
 
 const FLOWER_PALETTE = [
-  new THREE.Color('#f4ead5'), // Moonlit cream cosmos
-  new THREE.Color('#f9edd0'), // Warm alabaster blossom
-  new THREE.Color('#e2b36b'), // Soft golden saffron
-  new THREE.Color('#d68863'), // Dusk terracotta-apricot
-  new THREE.Color('#cc6c82'), // Velvety night rose
-  new THREE.Color('#b078c9'), // Twilight orchid
-  new THREE.Color('#8a7fe0'), // Deep periwinkle dahlia
-  new THREE.Color('#6f96dc'), // Nocturnal bellflower
-  new THREE.Color('#6dc2b4'), // Bioluminescent sage-mint
+  new THREE.Color('#fffdf8'), // Neutral moonlight (preserves true photo colors)
+  new THREE.Color('#faf4e8'), // Warm candlelit cream tint
+  new THREE.Color('#eef4ff'), // Cool silver moonlight tint
+  new THREE.Color('#f8eefc'), // Soft twilight lilac tint
+  new THREE.Color('#fff6ea'), // Subtle golden dusk tint
+  new THREE.Color('#eaf8f4'), // Faint nocturnal dew-mint tint
 ];
 
 const LEAF_PALETTE = [
-  new THREE.Color('#23543d'), // Deep forest fern
-  new THREE.Color('#316b4f'), // Moonlit moss
-  new THREE.Color('#215754'), // Nocturnal teal frond
-  new THREE.Color('#3d6440'), // Woodland olive
-  new THREE.Color('#295946'), // Pine shadow leaf
+  new THREE.Color('#d8efe2'), // Natural moonlit emerald fern
+  new THREE.Color('#b8dec9'), // Shaded deep woodland fern
+  new THREE.Color('#cce4ec'), // Cool dew-kissed foliage
+  new THREE.Color('#dde8cb'), // Soft nocturnal moss olive
 ];
 
 const DUST_PALETTE = [
@@ -333,6 +329,7 @@ interface LightRayEntry {
 export interface ValleyCallbacks {
   onLoaded?: () => void;
   onIntroDone?: () => void;
+  onProgress?: (progress: number) => void;
   vignetteEl?: HTMLElement | null;
   skipIntro?: boolean;
 }
@@ -550,15 +547,23 @@ export class ValleyEngine {
     this.rootEl.dataset.state = 'ready';
     this.rootEl.dataset.hover = 'false';
 
-    // Notify loaded callback cleanly on next frame
-    window.setTimeout(() => {
+    // Wait for photorealistic macro atlases (with 900ms safety timeout) before fading loader
+    const notifyLoaded = () => {
       if (!this.disposed) {
+        this.renderFrame();
         this.callbacks.onLoaded?.();
         if (this.scroller.introDone) {
           this.callbacks.onIntroDone?.();
         }
       }
-    }, 60);
+    };
+
+    Promise.race([
+      this.textures.ready,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 900)),
+    ]).then(() => {
+      window.setTimeout(notifyLoaded, 40);
+    });
 
     this.scheduleNextTick();
   }
@@ -806,6 +811,9 @@ export class ValleyEngine {
     if (state.introDone) {
       this.callbacks.onIntroDone?.();
     }
+
+    // Drive smooth scroll-linked hero typography without React 60Hz re-renders
+    this.callbacks.onProgress?.(state.progress);
 
     // Expose inspectable progress/speed attributes on #valley at ~5Hz (no React re-renders)
     if (this.elapsed - this.lastDomSync > 0.2) {
