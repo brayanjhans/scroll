@@ -1,4 +1,4 @@
-export const VALLEY_LOOP_LENGTH = 720;
+export const VALLEY_LOOP_LENGTH = 1300;
 export const FLORA_WRAP_LENGTH = 180;
 export const TWO_PI_OVER_LOOP = (Math.PI * 2) / VALLEY_LOOP_LENGTH;
 export const TOUCH_SCROLL_MULTIPLIER = 20;
@@ -19,16 +19,16 @@ export function createRng(seed: number): () => number {
 }
 
 /**
- * Rich multi-harmonic periodic river centerline X(z) over a vast 720-unit ecosystem,
+ * Rich multi-harmonic periodic river centerline X(z) over a vast 1300-unit 13-station ecosystem,
  * ensuring distinct, sweeping organic river bends that never feel repetitive.
  */
 export function getPathCenterX(z: number): number {
   const a = z * TWO_PI_OVER_LOOP;
   return (
-    Math.sin(a) * 14.5 +
-    Math.cos(a * 2.0 + 0.6) * 7.8 +
-    Math.sin(a * 3.0 - 0.4) * 4.4 +
-    Math.cos(a * 5.0 + 1.1) * 2.1
+    Math.sin(a) * 15.0 +
+    Math.cos(a * 2.0 + 0.6) * 8.2 +
+    Math.sin(a * 3.0 - 0.4) * 4.8 +
+    Math.cos(a * 5.0 + 1.1) * 2.3
   );
 }
 
@@ -38,7 +38,7 @@ export function smoothstep01(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Normalized forward loop position u in [0, 1) as z decreases along the 720u ecosystem.
+ * Normalized forward loop position u in [0, 1) as z decreases along the 1300u ecosystem.
  */
 export function getLoopU(z: number): number {
   const raw = -z / VALLEY_LOOP_LENGTH;
@@ -46,24 +46,37 @@ export function getLoopU(z: number): number {
 }
 
 /**
- * Vast 720-unit 6-biome canyon river elevation profile (110-unit total waterfall descent):
- * - u in [0.000, 0.162] (z:    0 -> -117): Zone 1 — Moonlit Rose & Pine Headwaters + Stone Arch Bridge (+110.0)
- * - u in [0.162, 0.187] (z: -117 -> -135): Zone 2 — Tier 1 Sheer Basalt Waterfall (-45.0u over 18.0u -> +65.0, ~75 deg ballistic curve!)
- * - u in [0.187, 0.356] (z: -135 -> -256): Zone 3 — Deep Cypress Gorge, Cliff Falls, Stone Pillars & Wooden Lantern Dock (+65.0)
- * - u in [0.356, 0.386] (z: -256 -> -278): Zone 4 — Tier 2 Colossal Abyssal Waterfall (-65.0u over 21.6u -> 0.0, ~77.5 deg ballistic curve!)
- * - u in [0.386, 0.690] (z: -278 -> -497): Zone 5 — Vast Mirror Sanctuary Lake, Lilies, Glowing Mushrooms, Lanterns & Rock Arch (0.0)
- * - u in [0.690, 0.985] (z: -497 -> -709): Zone 6 — Misty Highland Redwood & Golden Autumn-Needle Ascent (0.0 -> +110.0)
+ * Vast 1300-unit 13-station river & cosmos elevation profile (192-unit monumental two-tier waterfall descent):
+ * - u in [0.000, 0.083]: Station 01 — Sakura Headwaters, Moon Bridge 1 & Pagoda 1 (+192.0)
+ * - u in [0.083, 0.108]: Station 02 — Tier 1 Sheer Basalt Waterfall (-76.0u over 32.5u -> +116.0)
+ * - u in [0.108, 0.188]: Station 03 — Deep Cypress Gorge, Firefly Grotto & Pavilion 1 (+116.0)
+ * - u in [0.188, 0.219]: Station 04 — Tier 2 Colossal Abyssal Waterfall (-116.0u over 40.3u -> 0.0)
+ * - u in [0.219, 0.346]: Station 05 — Mirror Sanctuary Lake, Paifang Gate, Pagoda 2, Arch & Swans (0.0)
+ * - u in [0.346, 0.438]: Station 06 — Autumn Maple & Twilight Lavender Valley (0.0 -> +44.0)
+ * - u in [0.438, 0.527]: Station 07 — Glacial Frost Valley, Snow Pines & Ice Floes (+44.0 -> +116.0)
+ * - u in [0.527, 0.612]: Station 08 — Golden Dawn Highlands & Redwood Bamboo Climb (+116.0 -> +192.0)
+ * - u in [0.612, 1.000]: Stations 09..13 — Extended 505u Cosmic Mirror Observatory Summit Sea (+192.0):
+ *     09: Planetas | 10: Estrellas | 11: Nebulosas | 12: Meteoros | 13: Galaxias
  */
 export function getCascadeElevation(z: number): number {
   const u = getLoopU(z);
-  const drop1 = smoothstep01(0.158, 0.194, u);
-  const drop2 = smoothstep01(0.352, 0.399, u);
-  const climb = smoothstep01(0.69, 0.985, u);
-  return 110.0 - 45.0 * drop1 - 65.0 * drop2 + 110.0 * climb;
+  const drop1 = smoothstep01(0.083, 0.108, u);
+  const drop2 = smoothstep01(0.188, 0.219, u);
+  const climb1 = smoothstep01(0.346, 0.438, u);
+  const climb2 = smoothstep01(0.438, 0.527, u);
+  const climb3 = smoothstep01(0.527, 0.612, u);
+  return (
+    192.0 -
+    76.0 * drop1 -
+    116.0 * drop2 +
+    44.0 * climb1 +
+    72.0 * climb2 +
+    76.0 * climb3
+  );
 }
 
 /**
- * Positive steepness factor along the waterfall drops (0 on flat stretches, ~2.6-2.9 on ballistic drops).
+ * Positive steepness factor along the waterfall drops (0 on flat stretches, ~3.4-4.8 on ballistic drops).
  */
 export function getCascadeSlope(z: number): number {
   return Math.max(
@@ -73,38 +86,39 @@ export function getCascadeSlope(z: number): number {
 }
 
 /**
- * Smooth waterfall-zone weight [0, 1] peaking smoothly across both waterfall plunges.
+ * Smooth waterfall-zone weight [0, 1] peaking smoothly across both taller waterfall plunges.
  */
 export function getWaterfallZoneFactor(z: number): number {
   const u = getLoopU(z);
   const tier1 =
-    smoothstep01(0.148, 0.162, u) * (1 - smoothstep01(0.188, 0.204, u));
+    smoothstep01(0.076, 0.085, u) * (1 - smoothstep01(0.104, 0.114, u));
   const tier2 =
-    smoothstep01(0.342, 0.356, u) * (1 - smoothstep01(0.393, 0.410, u));
+    smoothstep01(0.181, 0.190, u) * (1 - smoothstep01(0.215, 0.226, u));
   return Math.max(tier1, tier2);
 }
 
 /**
- * Local water surface height following the upper river, sheer dual-tier waterfalls, mirror lagoon, and highland stream.
+ * Local water surface height following the upper river, sheer dual-tier waterfalls,
+ * sanctuary lake, autumn/glacial/dawn climb, and extended 5-station cosmic mirror summit sea.
  */
 export function getWaterSurfaceY(z: number): number {
   return getCascadeElevation(z) + WATER_LEVEL;
 }
 
 /**
- * Periodic basin weight [0, 1]: full navigable river across the headwaters, waterfalls, cypress gorge,
- * and vast mirror sanctuary lake, narrowing gracefully along a dry mossy wildflower ridge bend in Zone 6.
+ * Periodic basin weight [0, 1]: full navigable river across all 13 stations,
+ * widening into mirror lakes in the Sanctuary and the Cosmic Observatory stations.
  */
 export function getLakeBasinFactor(z: number): number {
   const u = getLoopU(z);
-  const narrowCreek =
-    smoothstep01(0.79, 0.84, u) * (1 - smoothstep01(0.89, 0.94, u));
-  return 1.0 - narrowCreek * 0.42;
+  const narrowHighland =
+    smoothstep01(0.532, 0.558, u) * (1 - smoothstep01(0.588, 0.612, u));
+  return 1.0 - narrowHighland * 0.26;
 }
 
 /**
- * Exact multi-octave terrain relief, monumental sheer two-tier waterfall cliffs (110u depth),
- * vast mirror sanctuary lake, and towering deep canyon gorge walls mirrored bit-for-bit in GLSL.
+ * Exact multi-octave terrain relief, monumental sheer two-tier waterfall cliffs (192u depth),
+ * vast mirror sanctuary lake, alpine glacial slopes, and wide open 5-station Cosmic Summit caldera mirrored bit-for-bit in GLSL.
  */
 export function getValleyHeight(x: number, z: number): number {
   const centerX = getPathCenterX(z);
@@ -113,17 +127,28 @@ export function getValleyHeight(x: number, z: number): number {
   const u = getLoopU(z);
 
   const cascadeElev = getCascadeElevation(z);
-  // Open starry sky over the upper headwaters & mirror lake, towering 54u basalt canyon walls inside the gorge!
+  // Towering basalt canyon walls inside the waterfall gorge; wide low horizon in the Sanctuary & extended Cosmic Observatory!
   const gorgeWallBoost =
-    smoothstep01(0.155, 0.195, u) * (1 - smoothstep01(0.45, 0.56, u));
+    smoothstep01(0.082, 0.108, u) * (1 - smoothstep01(0.242, 0.300, u));
   const lakeOpenness =
-    smoothstep01(0.41, 0.48, u) * (1 - smoothstep01(0.64, 0.72, u));
+    smoothstep01(0.224, 0.268, u) * (1 - smoothstep01(0.340, 0.382, u));
+  const cosmosOpenness =
+    smoothstep01(0.592, 0.625, u) * (1 - smoothstep01(0.976, 0.996, u));
+
   const bowlCoeff =
-    0.023 + gorgeWallBoost * 0.028 - lakeOpenness * 0.009;
-  const maxWallHeight = 28.0 + gorgeWallBoost * 26.0 - lakeOpenness * 6.0;
+    0.023 +
+    gorgeWallBoost * 0.036 -
+    lakeOpenness * 0.009 -
+    cosmosOpenness * 0.014;
+  const maxWallHeight =
+    32.0 +
+    gorgeWallBoost * 42.0 -
+    lakeOpenness * 6.0 -
+    cosmosOpenness * 21.0;
   const valleyBowl = Math.min(maxWallHeight, dx * dx * bowlCoeff);
 
-  // Multi-octave organic hillside relief (terraces, basalt ledges, and mossy woodland knolls)
+  // Multi-octave organic hillside relief (softened near the mirror summit rim so the universe horizon stays clean)
+  const reliefDamp = 1.0 - cosmosOpenness * 0.52;
   const slopeWeight = 0.24 + 0.76 * Math.min(1.0, absDx / 12.0);
   const macroHills =
     Math.sin(x * 0.11 + z * TWO_PI_OVER_LOOP * 4.0) * 1.95 +
@@ -136,27 +161,33 @@ export function getValleyHeight(x: number, z: number): number {
     1.25 *
     Math.min(1.0, Math.max(0.0, (absDx - 7.5) / 13.0));
 
-  const hillWave = (macroHills + microRelief) * slopeWeight + ridgeCrest;
+  const hillWave = ((macroHills + microRelief) * slopeWeight + ridgeCrest) * reliefDamp;
 
-  // Focused dramatic waterfall chutes vs wide cypress gorge & vast mirror sanctuary lake
+  // Focused dramatic waterfall chutes vs wide cypress gorge, sanctuary lake, and cosmic mirror sea
   const wf1 =
-    smoothstep01(0.152, 0.164, u) * (1 - smoothstep01(0.190, 0.204, u));
+    smoothstep01(0.080, 0.088, u) * (1 - smoothstep01(0.104, 0.114, u));
   const wf2 =
-    smoothstep01(0.346, 0.358, u) * (1 - smoothstep01(0.395, 0.410, u));
+    smoothstep01(0.184, 0.192, u) * (1 - smoothstep01(0.215, 0.224, u));
   const isWaterfallZone = Math.max(wf1, wf2);
   const isMidGorge =
-    smoothstep01(0.195, 0.222, u) * (1 - smoothstep01(0.332, 0.352, u));
+    smoothstep01(0.106, 0.125, u) * (1 - smoothstep01(0.176, 0.190, u));
   const isSanctuaryLake =
-    smoothstep01(0.400, 0.442, u) * (1 - smoothstep01(0.64, 0.70, u));
+    smoothstep01(0.218, 0.248, u) * (1 - smoothstep01(0.340, 0.372, u));
+  const isCosmicLake =
+    smoothstep01(0.590, 0.620, u) * (1 - smoothstep01(0.978, 0.998, u));
   const troughWidthSq =
-    40.0 - isWaterfallZone * 6.0 + isMidGorge * 24.0 + isSanctuaryLake * 68.0;
+    40.0 -
+    isWaterfallZone * 6.0 +
+    isMidGorge * 24.0 +
+    isSanctuaryLake * 68.0 +
+    isCosmicLake * 115.0;
 
   const lakeFactor = getLakeBasinFactor(z);
   const troughMask = Math.exp(-(dx * dx) / troughWidthSq);
   const lakeCarve =
     lakeFactor *
     troughMask *
-    (2.7 + isMidGorge * 0.6 + isSanctuaryLake * 1.4);
+    (2.7 + isMidGorge * 0.6 + isSanctuaryLake * 1.4 + isCosmicLake * 1.6);
 
   return cascadeElev + valleyBowl + hillWave - lakeCarve;
 }
@@ -195,48 +226,61 @@ export function sampleCameraPath(progress: number): CameraSample {
     getValleyHeight(camX, z)
   );
 
-  // Synchronized 1:1 ballistic elevation tracking with a gentle crest poise (zero disorienting lag behind the boat)
-  const camDrop1 = smoothstep01(0.159, 0.195, u);
-  const camDrop2 = smoothstep01(0.353, 0.400, u);
-  const camClimb = smoothstep01(0.69, 0.985, u);
-  const camTrackElev =
-    110.0 - 45.0 * camDrop1 - 65.0 * camDrop2 + 110.0 * camClimb + WATER_LEVEL;
+  // Synchronized ballistic elevation tracking staying strictly ABOVE & CLEAR of the monumental 76-deg waterfall sheet
+  const camTrackElev = getCascadeElevation(z) + WATER_LEVEL;
 
-  // Gentle brink peek lift right as you approach each waterfall crest
+  // Smooth brink peek lift right before each waterfall crest so you gaze cleanly over the roaring drop
   const brinkPeek1 =
-    smoothstep01(0.144, 0.160, u) * (1 - smoothstep01(0.172, 0.190, u));
+    smoothstep01(0.072, 0.084, u) * (1 - smoothstep01(0.095, 0.108, u));
   const brinkPeek2 =
-    smoothstep01(0.338, 0.354, u) * (1 - smoothstep01(0.370, 0.392, u));
+    smoothstep01(0.177, 0.188, u) * (1 - smoothstep01(0.201, 0.219, u));
   const brinkPeek = Math.max(brinkPeek1, brinkPeek2);
 
   // Smooth plunge weight active from crest roll-over through splash-down recovery
   const wf1 =
-    smoothstep01(0.148, 0.162, u) * (1 - smoothstep01(0.188, 0.204, u));
+    smoothstep01(0.076, 0.085, u) * (1 - smoothstep01(0.104, 0.114, u));
   const wf2 =
-    smoothstep01(0.342, 0.356, u) * (1 - smoothstep01(0.393, 0.410, u));
+    smoothstep01(0.181, 0.190, u) * (1 - smoothstep01(0.215, 0.226, u));
   const waterfallFactor = Math.max(wf1, wf2);
 
-  // Gentle upward vista gaze across the deep cypress gorge & mirror sanctuary lake
+  // Gentle upward vista gaze across gorge, sanctuary lake, and soaring 5-station cosmic observatory sky!
   const vistaGaze =
-    smoothstep01(0.215, 0.255, u) * (1 - smoothstep01(0.32, 0.345, u)) +
-    smoothstep01(0.425, 0.475, u) * (1 - smoothstep01(0.63, 0.69, u)) * 0.85;
+    smoothstep01(0.118, 0.142, u) * (1 - smoothstep01(0.172, 0.188, u)) +
+    smoothstep01(0.238, 0.270, u) * (1 - smoothstep01(0.328, 0.360, u)) * 0.85;
+  const cosmosGaze =
+    smoothstep01(0.594, 0.622, u) * (1 - smoothstep01(0.976, 0.996, u));
 
-  const clearanceY = 3.15 + brinkPeek * 1.65 + waterfallFactor * 0.95;
-  const camY = Math.max(baseSurfaceY + 2.5, camTrackElev + clearanceY);
+  // Generous vertical + perpendicular clearance over the steeper taller waterfall face prevents water ever clipping camera lens
+  // Also stay gracefully above the ascending boat on the smooth 350u multi-biome return climb
+  const aheadClimbWaterY = getWaterSurfaceY(z - 11.2);
+  const climbLiftY = Math.max(0, aheadClimbWaterY - baseSurfaceY);
+  const clearanceY = 3.25 + brinkPeek * 3.1 + waterfallFactor * 6.8 - cosmosGaze * 0.45;
+  const camY = Math.max(
+    baseSurfaceY + 2.6 + waterfallFactor * 6.2,
+    camTrackElev + clearanceY,
+    aheadClimbWaterY + 1.45
+  );
 
-  // Smooth horizon-anchored downward plunge gaze (capped cleanly at ~-39 deg so the canyon cliffs & deep gorge stay ordered!)
-  const lookDist = 16.0 - waterfallFactor * 3.0;
+  // Ordered downward waterfall plunge gaze framing the diving boat & roaring whitewater canyon below,
+  // and balanced panoramic cosmos gaze that showcases the full-width sky while keeping the rowboat & lake clearly framed!
+  const lookDist = 16.5 - waterfallFactor * 2.2;
   const lookZ = z - lookDist;
   const lookX = getPathCenterX(lookZ) * 0.94;
   const lookWaterY = getWaterSurfaceY(lookZ);
   const lookSurfaceY = Math.max(lookWaterY, getValleyHeight(lookX, lookZ));
 
-  const rawLookY = lookSurfaceY + 1.85 + vistaGaze * 2.9 - brinkPeek * 1.4;
-  const minOrderedLookY = camY - lookDist * (0.42 + waterfallFactor * 0.42);
+  const rawLookY =
+    lookSurfaceY +
+    1.85 +
+    vistaGaze * 2.9 +
+    cosmosGaze * 4.65 +
+    Math.min(4.8, climbLiftY * 0.42) -
+    brinkPeek * 1.3;
+  const minOrderedLookY = camY - lookDist * (0.46 + waterfallFactor * 0.64);
   const lookY = Math.max(minOrderedLookY, rawLookY);
 
   const dxAhead = getPathCenterX(z - 6.0) - getPathCenterX(z + 6.0);
-  const bank = Math.max(-0.075, Math.min(0.075, -dxAhead * 0.006));
+  const bank = Math.max(-0.07, Math.min(0.07, -dxAhead * 0.0055));
 
   return {
     x: camX,
@@ -270,9 +314,12 @@ export interface BoatPose {
  */
 export function sampleBoatPose(progress: number, elapsed: number): BoatPose {
   const camZ = -progress;
+  const camU = getLoopU(camZ);
   const camPlunge = getWaterfallZoneFactor(camZ);
-  // Draw smoothly closer during waterfall descent so the nose-diving boat stays heroically centered in the lower frame
-  const leadDist = 11.2 - camPlunge * 4.4;
+  const cosmosLead =
+    smoothstep01(0.594, 0.622, camU) * (1 - smoothstep01(0.976, 0.996, camU));
+  // Draw closer during waterfall descent, and glide gracefully slightly ahead during cosmic stations so the full rowboat & lake shine in the lower frame
+  const leadDist = 11.2 - camPlunge * 4.4 + cosmosLead * 2.1;
   const z = -(progress + leadDist);
   const zBack = z + 2.4;
   const zAhead = z - 2.4;
@@ -309,7 +356,7 @@ export function sampleBoatPose(progress: number, elapsed: number): BoatPose {
   const rawPitch = Math.atan(centeredSlope) * 0.66;
   const wavePitch =
     Math.cos(elapsed * 1.7 + z * 0.22) * 0.026 * (1 - plungeFactor * 0.7);
-  const pitch = Math.max(-0.82, Math.min(0.28, rawPitch)) + wavePitch;
+  const pitch = Math.max(-0.82, Math.min(0.14, rawPitch)) + wavePitch;
 
   // Soft side-to-side buoyancy roll synchronized with calm rowing (stabilizes straight during waterfall drop)
   const rowingPhase = elapsed * 1.45 + progress * 0.22;
@@ -502,5 +549,187 @@ export function getHeroChapterState(
     translateY,
     scale,
   };
+}
+
+/**
+ * Computes dynamic nocturnal drizzle intensity in [0, 1] combining a gentle slow-breathing
+ * valley weather cycle over time with subtle humid microclimate boosts in the gorge & sanctuary.
+ */
+export function getWeatherRainIntensity(z: number, elapsed: number): number {
+  const u = getLoopU(z);
+  // Slow organic atmospheric drizzle swell (~48s full breathing period, clearing completely across all 5 Cosmic stations!)
+  const temporalWave =
+    0.50 + 0.28 * Math.sin(elapsed * 0.13 + 0.65) + 0.10 * Math.cos(elapsed * 0.055);
+  // Subtle microclimate humidity boost in the misty Cypress Gorge & Mirror Sanctuary Lake
+  const gorgeMist = smoothstep01(0.105, 0.132, u) * (1 - smoothstep01(0.180, 0.215, u));
+  const sanctuaryMist =
+    smoothstep01(0.222, 0.260, u) * (1 - smoothstep01(0.335, 0.370, u));
+  // Crystal-clear cloud-free air across all 5 Cosmic Observatory stations (Planetas -> Estrellas -> Nebulosas -> Meteoros -> Galaxias)
+  const cosmosClear = smoothstep01(0.585, 0.618, u) * (1 - smoothstep01(0.974, 0.998, u));
+  const raw = (temporalWave + gorgeMist * 0.14 + sanctuaryMist * 0.1) * (1 - cosmosClear * 0.94);
+  return Math.max(0.02, Math.min(0.92, raw));
+}
+
+export interface AtmospherePhase {
+  /** Deep twilight blue-violet phase along upper headwaters & first drop */
+  duskFactor: number;
+  /** Starlit aurora midnight phase across gorge & sanctuary lake */
+  nightFactor: number;
+  /** Warm twilight crimson-amber autumn maple & lavender valley phase */
+  autumnFactor: number;
+  /** Crisp alpine frost & aurora glacier valley phase */
+  glacierFactor: number;
+  /** Golden-amber misty highland dawn phase */
+  dawnFactor: number;
+  /** Overall crystal-clear deep-space Universe Observatory weight spanning Stations 09..13 */
+  cosmosFactor: number;
+  /** Station 09 (Planetas): Ringed gas giant, ocean planet, Mars-like world & cratered moon */
+  cosmosPlanets: number;
+  /** Station 10 (Estrellas): Dense spectral starfield, Pleiades open cluster & globular star cluster */
+  cosmosStars: number;
+  /** Station 11 (Nebulosas): Sweeping Carina/Orion H-alpha & O-III deep-space emission nebulae */
+  cosmosNebulae: number;
+  /** Station 12 (Meteoros): Active Perseid/Geminid meteor shower streaking across obsidian night sky */
+  cosmosMeteors: number;
+  /** Station 13 (Galaxias): Andromeda, Whirlpool & Sombrero deep-space spiral galaxies */
+  cosmosGalaxies: number;
+  /** Smoothly interpolated fog RGB matching the horizon gradient */
+  fogR: number;
+  fogG: number;
+  fogB: number;
+  /** Star & aurora visibility (1 at deep night & cosmic stations, softly fading toward golden dawn) */
+  starVisibility: number;
+}
+
+/**
+ * Evaluates the seamless 13-station periodic atmospheric cycle across the 1300-unit ecosystem:
+ * - Stations 01..02: Twilight Sakura Dusk (u ~ 0.000..0.108)
+ * - Stations 03..05: Starlit Midnight Gorge & Sanctuary (u ~ 0.108..0.346)
+ * - Station 06: Autumn Maple & Twilight Lavender (u ~ 0.346..0.438)
+ * - Station 07: Glacial Alpine Frost & Aurora (u ~ 0.438..0.527)
+ * - Station 08: Golden Misty Dawn Highlands (u ~ 0.527..0.612)
+ * - Stations 09..13: Extended 505u Deep-Space Cosmic Observatory (u ~ 0.612..1.000):
+ *     09 Planetas -> 10 Estrellas -> 11 Nebulosas -> 12 Meteoros -> 13 Galaxias
+ */
+export function getAtmospherePhase(z: number): AtmospherePhase {
+  const u = getLoopU(z);
+  const autumnFactor = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.338, 0.372, u) * (1 - smoothstep01(0.422, 0.456, u)))
+  );
+  const glacierFactor = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.430, 0.462, u) * (1 - smoothstep01(0.512, 0.545, u)))
+  );
+  const dawnFactor = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.520, 0.550, u) * (1 - smoothstep01(0.588, 0.615, u)))
+  );
+
+  // Extended 5-station Cosmic Observatory weights synced 1:1 with chapters 09..13
+  const cosmosFactor = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.590, 0.618, u) * (1 - smoothstep01(0.974, 0.996, u)))
+  );
+  const cosmosPlanets = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.592, 0.614, u) * (1 - smoothstep01(0.672, 0.698, u)))
+  );
+  const cosmosStars = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.666, 0.690, u) * (1 - smoothstep01(0.748, 0.774, u)))
+  );
+  const cosmosNebulae = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.742, 0.766, u) * (1 - smoothstep01(0.824, 0.850, u)))
+  );
+  const cosmosMeteors = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.818, 0.842, u) * (1 - smoothstep01(0.900, 0.926, u)))
+  );
+  const cosmosGalaxies = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.894, 0.918, u) * (1 - smoothstep01(0.974, 0.996, u)))
+  );
+
+  const duskEarly = 1 - smoothstep01(0.075, 0.145, u);
+  const duskLate = smoothstep01(0.976, 1.0, u);
+  const duskFactor = Math.max(
+    0,
+    Math.min(1, Math.max(duskEarly, duskLate) * (1 - dawnFactor) * (1 - cosmosFactor))
+  );
+  const nightFactor = Math.max(
+    0,
+    Math.min(
+      1,
+      1 - dawnFactor - duskFactor * 0.65 - autumnFactor * 0.45 - glacierFactor * 0.35 - cosmosFactor * 0.4
+    )
+  );
+
+  // Blend horizon fog smoothly across all terrestrial biomes into crystal-deep obsidian cosmic space
+  let fogR = 0.014 + duskFactor * 0.016;
+  let fogG = 0.022 + duskFactor * 0.012;
+  let fogB = 0.044 + duskFactor * 0.028;
+
+  // Warm plum-amber autumn twilight haze
+  fogR = fogR * (1 - autumnFactor) + 0.068 * autumnFactor;
+  fogG = fogG * (1 - autumnFactor) + 0.032 * autumnFactor;
+  fogB = fogB * (1 - autumnFactor) + 0.064 * autumnFactor;
+
+  // Crisp sapphire-ice glacial alpine mist
+  fogR = fogR * (1 - glacierFactor) + 0.028 * glacierFactor;
+  fogG = fogG * (1 - glacierFactor) + 0.056 * glacierFactor;
+  fogB = fogB * (1 - glacierFactor) + 0.092 * glacierFactor;
+
+  // Warm golden-rose dawn highlands mist
+  fogR = fogR * (1 - dawnFactor) + 0.165 * dawnFactor;
+  fogG = fogG * (1 - dawnFactor) + 0.102 * dawnFactor;
+  fogB = fogB * (1 - dawnFactor) + 0.095 * dawnFactor;
+
+  // Ultra-clear deep-space obsidian cosmic horizon (subtle station tint: warm plum in Nebulae, midnight indigo in Meteors)
+  const cosR = 0.005 + cosmosNebulae * 0.008;
+  const cosG = 0.007 + cosmosStars * 0.003 + cosmosMeteors * 0.004;
+  const cosB = 0.017 + cosmosStars * 0.006 + cosmosNebulae * 0.008;
+  fogR = fogR * (1 - cosmosFactor) + cosR * cosmosFactor;
+  fogG = fogG * (1 - cosmosFactor) + cosG * cosmosFactor;
+  fogB = fogB * (1 - cosmosFactor) + cosB * cosmosFactor;
+
+  const starVisibility = Math.min(1.0, Math.max(0.18, 1 - dawnFactor * 0.78 + cosmosFactor * 0.45));
+
+  return {
+    duskFactor,
+    nightFactor,
+    autumnFactor,
+    glacierFactor,
+    dawnFactor,
+    cosmosFactor,
+    cosmosPlanets,
+    cosmosStars,
+    cosmosNebulae,
+    cosmosMeteors,
+    cosmosGalaxies,
+    fogR,
+    fogG,
+    fogB,
+    starVisibility,
+  };
+}
+
+const TEMPLE_LOOP_US = [0.066, 0.130, 0.276, 0.556];
+
+/**
+ * Computes smooth [0, 1] proximity to the Chinese pagodas and waterside pavilions
+ * along the 1300-unit river loop (for distant bronze temple bells and warm water reflections).
+ */
+export function getTempleProximity(z: number): number {
+  const u = getLoopU(z);
+  let best = 0;
+  for (let i = 0; i < TEMPLE_LOOP_US.length; i++) {
+    let du = Math.abs(u - TEMPLE_LOOP_US[i]);
+    if (du > 0.5) du = 1 - du;
+    const prox = Math.exp(-(du * du) / (0.028 * 0.028));
+    if (prox > best) best = prox;
+  }
+  return Math.max(0, Math.min(1, best));
 }
 

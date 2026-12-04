@@ -73,6 +73,27 @@ button {
   transition: opacity 0.12s linear;
 }
 
+.waterfall-spray {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 12% 24%, rgba(215, 238, 255, 0.34) 0px, rgba(215, 238, 255, 0.08) 4px, transparent 9px),
+    radial-gradient(circle at 86% 28%, rgba(215, 238, 255, 0.32) 0px, rgba(215, 238, 255, 0.07) 5px, transparent 11px),
+    radial-gradient(circle at 18% 76%, rgba(210, 234, 252, 0.28) 0px, rgba(210, 234, 252, 0.06) 6px, transparent 13px),
+    radial-gradient(circle at 82% 72%, rgba(215, 238, 255, 0.3) 0px, rgba(215, 238, 255, 0.08) 4px, transparent 10px),
+    radial-gradient(circle at 9% 54%, rgba(220, 240, 255, 0.26) 0px, rgba(220, 240, 255, 0.05) 7px, transparent 15px),
+    radial-gradient(circle at 91% 50%, rgba(220, 240, 255, 0.28) 0px, rgba(220, 240, 255, 0.05) 6px, transparent 14px),
+    radial-gradient(
+      ellipse at 50% 50%,
+      rgba(180, 215, 235, 0) 48%,
+      rgba(165, 206, 228, 0.14) 80%,
+      rgba(198, 228, 245, 0.28) 100%
+    );
+  transition: opacity 0.18s ease-out;
+}
+
 .lil-gui {
   display: none !important;
 }
@@ -269,6 +290,7 @@ button {
   background: rgba(245, 239, 226, 0.45);
 }
 
+.view-toggle,
 .sound {
   display: grid;
   place-items: center;
@@ -277,8 +299,15 @@ button {
   min-width: 28px;
   min-height: 28px;
   padding: 0;
+  transition: opacity 0.25s ease;
 }
 
+.view-toggle:hover,
+.sound:hover {
+  opacity: 0.72;
+}
+
+.view-toggle svg,
 .sound svg {
   width: 100%;
   height: 100%;

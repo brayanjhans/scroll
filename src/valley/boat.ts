@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BoatPose } from './math';
+import { createOarSplashMaterial } from './shaders';
 
 export interface RowboatController {
   group: THREE.Group;
@@ -723,10 +724,15 @@ export function createRowboatWithTraveler(
   lanternGroup.add(lanternHalo);
   disposables.push(lanternHaloMat);
 
-  // Real warm amber candle-glow PointLight casting authentic golden illumination onto boat & traveler!
-  const lanternLight = new THREE.PointLight(0xffb55a, 7.5, 22, 1.55);
-  lanternLight.position.set(0, -0.02, 0.12);
+  // Real warm amber candle-glow PointLight casting authentic golden illumination onto boat, traveler & water ahead!
+  const lanternLight = new THREE.PointLight(0xffb452, 10.8, 26, 1.45);
+  lanternLight.position.set(0, -0.02, 0.14);
   lanternGroup.add(lanternLight);
+
+  // Warm interior timber & traveler bounce light from the bow lantern glow
+  const interiorGlowLight = new THREE.PointLight(0xff9e42, 2.5, 6.5, 1.6);
+  interiorGlowLight.position.set(0, 0.72, -0.78);
+  boatPivot.add(interiorGlowLight);
 
   // =========================================================================
   // 3. TWIN ARTICULATED WOODEN OARS
@@ -935,7 +941,7 @@ export function createRowboatWithTraveler(
   }
 
   // =========================================================================
-  // 5. ANIMATED V-SHAPED MOONLIT WATER WAKE TRAILING BEHIND THE STERN
+  // 5. ANIMATED V-SHAPED MOONLIT WATER WAKE & OAR-ENTRY SPLASH RIPPLES
   // =========================================================================
   const wakeGeo = new THREE.PlaneGeometry(2.6, 4.6, 1, 1);
   wakeGeo.rotateX(-Math.PI / 2);
@@ -944,7 +950,18 @@ export function createRowboatWithTraveler(
   wakeMesh.position.set(0, -0.01, 4.1);
   wakeMesh.renderOrder = -2;
   boatPivot.add(wakeMesh);
-  disposables.push(wakeGeo, wakeMat);
+
+  const oarSplashGeo = new THREE.PlaneGeometry(1.65, 1.65, 1, 1);
+  oarSplashGeo.rotateX(-Math.PI / 2);
+  const oarSplashMat = createOarSplashMaterial();
+  const leftOarSplash = new THREE.Mesh(oarSplashGeo, oarSplashMat);
+  leftOarSplash.position.set(-2.02, 0.02, -0.16);
+  leftOarSplash.renderOrder = -1;
+  const rightOarSplash = new THREE.Mesh(oarSplashGeo, oarSplashMat);
+  rightOarSplash.position.set(2.02, 0.02, -0.16);
+  rightOarSplash.renderOrder = -1;
+  boatPivot.add(leftOarSplash, rightOarSplash);
+  disposables.push(wakeGeo, wakeMat, oarSplashGeo, oarSplashMat);
 
   // Scratch vectors & quaternions for zero-GC arm IK every frame
   const _upY = new THREE.Vector3(0, 1, 0);
@@ -984,28 +1001,34 @@ export function createRowboatWithTraveler(
       1.0 +
       Math.sin(elapsed * 7.4) * 0.055 +
       Math.cos(elapsed * 13.1) * 0.035;
-    lanternLight.intensity = 7.5 * flicker * pose.visibleAlpha;
-    lanternGlassMat.emissiveIntensity = 2.25 * flicker;
-    lanternHalo.scale.setScalar(1.32 + (flicker - 1.0) * 0.6);
+    lanternLight.intensity = 10.8 * flicker * pose.visibleAlpha;
+    interiorGlowLight.intensity = 2.5 * flicker * pose.visibleAlpha;
+    lanternGlassMat.emissiveIntensity = 2.45 * flicker;
+    lanternHalo.scale.setScalar(1.42 + (flicker - 1.0) * 0.65);
 
     // Gentle lantern pendulum swing responding to boat roll & forward momentum
     lanternGroup.rotation.z = -pose.roll * 1.35 + Math.sin(elapsed * 2.3) * 0.04;
     lanternGroup.rotation.x = -pose.pitch * 0.8 + Math.cos(elapsed * 1.9) * 0.03;
 
-    // Calm rowing cadence on flat rivers; during a waterfall plunge, cleanly tuck & raise both oars
-    // alongside the hull while the traveler braces back naturally with gravity!
+    // Realistic asymmetric rowing cadence: deeper power-stroke pull vs lifted feathered recovery;
+    // during a waterfall plunge, cleanly tuck & raise both oars while the traveler braces back!
     const pFactor = pose.plungeFactor;
     const phase = pose.rowingPhase;
-    const sweep = Math.sin(phase) * (1 - pFactor * 0.9);
-    const dip = Math.cos(phase) * (1 - pFactor * 0.9);
+    // Skew phase slightly so the water-pull half-stroke feels fuller and deliberate
+    const warpedPhase = phase - 0.22 * Math.sin(phase);
+    const sweep = Math.sin(warpedPhase) * (1 - pFactor * 0.9);
+    const dip = Math.cos(warpedPhase) * (1 - pFactor * 0.9);
+    // Feather the oar blade flat during recovery (dip < 0), square it vertically in the water on pull (dip > 0)
+    const featherRoll =
+      THREE.MathUtils.smoothstep(-dip, -0.15, 0.45) * 0.72 * (1 - pFactor);
 
-    const leftYaw = sweep * 0.34 - pFactor * 0.72;
-    const leftRoll = 0.24 - dip * 0.14 - pFactor * 0.22;
-    leftOarPivot.rotation.set(0, leftYaw, leftRoll);
-    rightOarPivot.rotation.set(0, -leftYaw, -leftRoll);
+    const leftYaw = sweep * 0.38 - pFactor * 0.72;
+    const leftRoll = 0.25 - dip * 0.17 - pFactor * 0.22;
+    leftOarPivot.rotation.set(featherRoll, leftYaw, leftRoll);
+    rightOarPivot.rotation.set(featherRoll, -leftYaw, -leftRoll);
 
-    // Subtle rowing torso lean normally; bracing lean back & peering down the drop during waterfall plunge
-    torsoPivot.rotation.x = -0.04 - sweep * 0.075 + pFactor * 0.26;
+    // Authentic rowing torso drive (lean forward on catch/recovery, lean confidently back on power pull)
+    torsoPivot.rotation.x = -0.05 - sweep * 0.115 + pFactor * 0.26;
     headPivot.rotation.y = Math.sin(elapsed * 0.38) * 0.24 * (1 - pFactor * 0.75);
     headPivot.rotation.x =
       0.04 + Math.sin(elapsed * 0.55) * 0.06 - pFactor * 0.22;
@@ -1035,6 +1058,16 @@ export function createRowboatWithTraveler(
 
     wakeMat.uniforms.uTime.value = elapsed;
     wakeMat.uniforms.uOpacity.value = pose.visibleAlpha;
+
+    // Live expanding water splash ripples whenever the wooden oar blades dip & pull through the river!
+    const splashCycle = (((warpedPhase / (Math.PI * 2)) % 1) + 1) % 1;
+    const dipStrength = Math.max(0, dip) * (1 - pFactor) * pose.visibleAlpha;
+    oarSplashMat.uniforms.uPhase.value = splashCycle;
+    oarSplashMat.uniforms.uIntensity.value =
+      dipStrength * 0.85 + (1 - pFactor) * 0.18 * pose.visibleAlpha;
+    const splashZ = -0.18 + sweep * 0.58;
+    leftOarSplash.position.z = splashZ;
+    rightOarSplash.position.z = splashZ;
   };
 
   const dispose = () => {

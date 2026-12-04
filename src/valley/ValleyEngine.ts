@@ -10,10 +10,13 @@ import {
   VirtualScroller,
   createRng,
   damp,
+  getAtmospherePhase,
   getLakeBasinFactor,
   getPathCenterX,
+  getTempleProximity,
   getValleyHeight,
   getWaterSurfaceY,
+  getWeatherRainIntensity,
   sampleBoatPose,
   sampleCameraPath,
 } from './math';
@@ -26,7 +29,9 @@ import {
   createFireflyShaderMaterial,
   createFloraShaderMaterial,
   createLakeShaderMaterial,
+  createMoonbowShaderMaterial,
   createPetalShaderMaterial,
+  createRainShaderMaterial,
   createSideCascadeShaderMaterial,
   createSplashShaderMaterial,
   createTerrainShaderMaterial,
@@ -34,6 +39,8 @@ import {
 import { ValleyAudioStore } from './AudioEngine';
 import { RowboatController, createRowboatWithTraveler } from './boat';
 import { EcosystemController, createValleyEcosystem } from './ecosystem';
+import { WildlifeController, createValleyWildlife } from './wildlife';
+import { CosmicVaultController, createCosmicVault } from './cosmos';
 
 const FLOWER_PALETTE = [
   new THREE.Color('#fffdf8'), // Neutral moonlight (preserves true photo colors)
@@ -83,6 +90,14 @@ function createSkyBackdrop(): THREE.Mesh {
     uniforms: {
       uTime: { value: 0 },
       uMoonDir: { value: MOON_DIR.clone() },
+      uDawnFactor: { value: 0 },
+      uDuskFactor: { value: 0.6 },
+      uAutumnFactor: { value: 0 },
+      uGlacierFactor: { value: 0 },
+      uCosmosFactor: { value: 0 },
+      uCosmosStars: { value: 0 },
+      uCosmosNebulae: { value: 0 },
+      uCosmosGalaxies: { value: 0 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -94,6 +109,14 @@ function createSkyBackdrop(): THREE.Mesh {
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uMoonDir;
+      uniform float uDawnFactor;
+      uniform float uDuskFactor;
+      uniform float uAutumnFactor;
+      uniform float uGlacierFactor;
+      uniform float uCosmosFactor;
+      uniform float uCosmosStars;
+      uniform float uCosmosNebulae;
+      uniform float uCosmosGalaxies;
       varying vec3 vDir;
 
       float hash(vec2 p) {
@@ -143,78 +166,156 @@ function createSkyBackdrop(): THREE.Mesh {
         vec3 dir = normalize(vDir);
         float elev = clamp(dir.y, 0.0, 1.0);
 
-        // Realistic astronomical night sky Rayleigh gradient + subtle upper-atmosphere horizon airglow
-        vec3 zenith = vec3(0.003, 0.005, 0.014);
-        vec3 midNight = vec3(0.009, 0.016, 0.036);
-        vec3 horizon = vec3(0.022, 0.037, 0.068);
-        vec3 airglow = vec3(0.012, 0.026, 0.032) * exp(-pow((elev - 0.09) * 9.5, 2.0));
+        // Dynamic 9-biome atmospheric sky gradient: Dusk -> Midnight -> Autumn Plum -> Glacier Arctic -> Dawn -> Obsidian Deep Space!
+        vec3 zenith = mix(vec3(0.003, 0.005, 0.014), vec3(0.055, 0.068, 0.145), uDawnFactor);
+        zenith = mix(zenith, vec3(0.014, 0.007, 0.022), uAutumnFactor * 0.65);
+        zenith = mix(zenith, vec3(0.004, 0.010, 0.024), uGlacierFactor * 0.6);
+        zenith = mix(zenith, vec3(0.001, 0.002, 0.006), uCosmosFactor);
 
-        vec3 col = mix(horizon, midNight, smoothstep(0.02, 0.34, elev));
-        col = mix(col, zenith, smoothstep(0.28, 0.82, elev));
+        vec3 midNight = mix(vec3(0.009, 0.016, 0.036), vec3(0.24, 0.145, 0.14), uDawnFactor);
+        midNight = mix(midNight, vec3(0.055, 0.022, 0.052), uAutumnFactor * 0.72);
+        midNight = mix(midNight, vec3(0.014, 0.034, 0.062), uGlacierFactor * 0.68);
+        midNight = mix(midNight, vec3(0.003, 0.005, 0.014), uCosmosFactor);
+
+        vec3 duskHorizon = vec3(0.038, 0.048, 0.102);
+        vec3 nightHorizon = vec3(0.022, 0.037, 0.068);
+        vec3 dawnHorizon = vec3(0.56, 0.28, 0.14);
+        vec3 horizon = mix(mix(nightHorizon, duskHorizon, uDuskFactor), dawnHorizon, uDawnFactor);
+        horizon = mix(horizon, vec3(0.145, 0.055, 0.095), uAutumnFactor * 0.78);
+        horizon = mix(horizon, vec3(0.042, 0.088, 0.145), uGlacierFactor * 0.78);
+        horizon = mix(horizon, vec3(0.006, 0.009, 0.022), uCosmosFactor);
+
+        vec3 airglow = mix(vec3(0.012, 0.026, 0.032), vec3(0.42, 0.21, 0.09), uDawnFactor) * (1.0 - uCosmosFactor * 0.85) * exp(-pow((elev - 0.14) * 6.5, 2.0));
+
+        vec3 col = mix(horizon, midNight, smoothstep(0.02, 0.36 + uDawnFactor * 0.14, elev));
+        col = mix(col, zenith, smoothstep(0.28 + uDawnFactor * 0.12, 0.84, elev));
         col += airglow;
+        // Golden sunrise horizon bloom glowing warmly behind the misty forward peaks during dawn
+        float dawnSunGlow = pow(max(0.0, dot(dir, normalize(vec3(0.08, 0.18, -0.98)))), 4.0) * uDawnFactor;
+        col += vec3(0.64, 0.34, 0.13) * dawnSunGlow * smoothstep(-0.04, 0.22, elev);
 
-        // Authentic craggy alpine horizon ridges (matching starfield occlusion)
+        // Authentic craggy alpine horizon ridges (opening lower in the Cosmic Observatory for an infinite universe vista!)
         float az = atan(dir.x, dir.z);
-        float farRidge = 0.032 + ridgedMountain(az, 3.1) * 0.072;
-        float nearRidge = 0.008 + ridgedMountain(az + 1.4, 8.7) * 0.044;
+        float ridgeOpen = 1.0 - uCosmosFactor * 0.62;
+        float farRidge = (0.032 + ridgedMountain(az, 3.1) * 0.072) * ridgeOpen;
+        float nearRidge = (0.008 + ridgedMountain(az + 1.4, 8.7) * 0.044) * ridgeOpen;
 
-        // Physically-accurate lunar atmospheric Rayleigh + Mie forward scattering & faint 22-deg ice halo
+        // Physically-accurate lunar atmospheric Rayleigh + Mie forward scattering & faint 22-deg ice halo (softened in deep space)
         float moonDot = max(0.0, dot(dir, uMoonDir));
         float moonAngle = acos(clamp(dot(dir, uMoonDir), -1.0, 1.0));
-        float wideScatter = pow(moonDot, 5.5) * 0.075;
-        float innerAureole = pow(moonDot, 42.0) * 0.16 + pow(moonDot, 160.0) * 0.22;
-        float iceRing22 = exp(-pow((moonAngle - 0.38) * 26.0, 2.0)) * 0.024 * smoothstep(0.04, 0.20, elev);
+        float lunarVis = 1.0 - uCosmosFactor * 0.90;
+        float wideScatter = pow(moonDot, 5.5) * 0.075 * lunarVis;
+        float innerAureole = (pow(moonDot, 42.0) * 0.16 + pow(moonDot, 160.0) * 0.22) * lunarVis;
+        float iceRing22 = exp(-pow((moonAngle - 0.38) * 26.0, 2.0)) * 0.024 * smoothstep(0.04, 0.20, elev) * lunarVis;
         col += vec3(0.42, 0.56, 0.82) * wideScatter;
         col += vec3(0.68, 0.78, 0.94) * (innerAureole + iceRing22);
 
-        // --- REALISTIC MILKY WAY GALACTIC BAND & DARK GREAT RIFT ---
-        // Tilted cleanly across the upper-left sky and physically washed out right next to bright moonglow
-        vec3 galNormal = normalize(vec3(0.64, 0.58, -0.50));
+        // --- REALISTIC MILKY WAY GALACTIC CORE, GREAT RIFT DARK DUST & DEEP-SPACE NEBULAE ---
+        vec3 galNormal = normalize(vec3(0.58, 0.62, -0.52));
         vec3 galU = normalize(cross(vec3(0.0, 1.0, 0.0), galNormal));
         vec3 galV = normalize(cross(galNormal, galU));
         float galLat = dot(dir, galNormal);
         float galLon = atan(dot(dir, galV), dot(dir, galU));
 
-        float bandEnvelope = exp(-galLat * galLat * 14.0) * smoothstep(farRidge + 0.03, 0.28, dir.y);
-        float moonWashout = smoothstep(0.96, 0.65, moonDot);
+        float bandEnvelope = exp(-galLat * galLat * (14.0 - uCosmosFactor * 5.2)) * smoothstep(farRidge + 0.02, 0.22, dir.y);
+        float moonWashout = mix(smoothstep(0.96, 0.65, moonDot), 1.0, uCosmosFactor);
         vec2 mwUv = vec2(galLon * 2.6, galLat * 6.5);
         float warp = fbm(mwUv * 1.4 + vec2(2.3, 4.1));
         float starClouds = fbm(mwUv * 2.4 + vec2(warp * 1.2, -warp * 0.8));
         float fineDust = fbm(mwUv * 5.6 + vec2(starClouds * 1.6, 1.9));
         // Dark interstellar dust lane (Great Rift) bisecting the galactic equator
         float riftBand = exp(-pow((galLat + (warp - 0.5) * 0.14) * 14.0, 2.0));
-        float darkRift = riftBand * smoothstep(0.32, 0.72, fineDust);
+        float darkRift = riftBand * smoothstep(0.30, 0.72, fineDust);
 
-        vec3 coreWarm = vec3(0.145, 0.130, 0.118);
-        vec3 armCool = vec3(0.056, 0.082, 0.148);
-        vec3 mwColor = mix(armCool, coreWarm, smoothstep(0.32, 0.80, starClouds) * exp(-galLat * galLat * 22.0));
-        float mwStrength = bandEnvelope * moonWashout * (0.40 + 0.60 * starClouds) * (1.0 - darkRift * 0.74);
-        col += mwColor * mwStrength * 0.86;
+        vec3 coreWarm = mix(vec3(0.145, 0.130, 0.118), vec3(0.38, 0.30, 0.22), clamp(uCosmosFactor * 0.55 + uCosmosStars * 0.65 + uCosmosGalaxies * 0.45, 0.0, 1.0));
+        vec3 armCool = mix(vec3(0.056, 0.082, 0.148), vec3(0.12, 0.18, 0.34), clamp(uCosmosFactor * 0.55 + uCosmosStars * 0.65 + uCosmosGalaxies * 0.45, 0.0, 1.0));
+        vec3 mwColor = mix(armCool, coreWarm, smoothstep(0.32, 0.80, starClouds) * exp(-galLat * galLat * 18.0));
+        float mwStrength = bandEnvelope * moonWashout * (0.40 + 0.60 * starClouds) * (1.0 - darkRift * 0.78);
+        float mwCosmosBoost = uCosmosFactor * 0.45 + uCosmosStars * 1.15 + uCosmosGalaxies * 0.65;
+        col += mwColor * mwStrength * (0.86 + mwCosmosBoost);
 
-        // --- HIGH-ALTITUDE WISPY NOCTURNAL CIRRUS CLOUDS LIT BY MOONLIGHT ---
-        if (dir.y > 0.02) {
+        // Astrophotography Emission & Reflection Nebulae (Carina/Orion H-alpha crimson, O-III teal) blooming during Station 11 (Nebulosas)
+        float nebSkyStrength = uCosmosNebulae * 1.25 + uCosmosFactor * 0.18;
+        if (nebSkyStrength > 0.01 && dir.y > farRidge) {
+          vec2 nebUv = vec2(galLon * 1.85, galLat * 4.2);
+          float nWarp = fbm(nebUv * 1.6 + vec2(4.7, -2.1));
+          float hAlpha = smoothstep(0.40, 0.76, fbm(nebUv * 2.6 + vec2(nWarp * 1.4, 0.8)));
+          float oIII = smoothstep(0.44, 0.80, fbm(nebUv * 3.2 + vec2(-nWarp * 1.1, 3.4)));
+          float nebEnv = exp(-galLat * galLat * 3.6) * smoothstep(farRidge + 0.02, 0.18, dir.y);
+          vec3 emissionCol =
+            vec3(0.36, 0.11, 0.17) * hAlpha * 0.92 +
+            vec3(0.085, 0.25, 0.32) * oIII * 0.88;
+          col += emissionCol * nebEnv * (1.0 - darkRift * 0.56) * nebSkyStrength;
+        }
+
+        // --- SOFT UNDULATING POLAR AURORA BOREALIS CURTAINS (heightened over Glacial Frost Valley, clearing for Deep Space!) ---
+        if (dir.y > 0.08 && dir.y < 0.72 && uCosmosFactor < 0.96) {
+          vec2 auProj = dir.xz / (dir.y + 0.34);
+          float slowT = uTime * 0.085;
+          float ribbonWaveA = sin(auProj.x * 1.15 + slowT * 1.2) * 0.42 + cos(auProj.x * 2.35 - slowT * 0.75) * 0.18;
+          float bandDistA = abs(auProj.y + 1.55 - ribbonWaveA);
+          float ribbonA = exp(-bandDistA * bandDistA * 2.8);
+
+          float ribbonWaveB = cos(auProj.x * 0.85 - slowT * 0.95 + 1.1) * 0.52 + sin(auProj.x * 1.9 + slowT * 0.65) * 0.22;
+          float bandDistB = abs(auProj.y + 2.25 - ribbonWaveB);
+          float ribbonB = exp(-bandDistB * bandDistB * 2.1) * 0.78;
+
+          float combinedRibbon = clamp(ribbonA + ribbonB, 0.0, 1.3);
+          float rayCoord = auProj.x * 7.5 + sin(auProj.y * 2.4 + slowT) * 1.4;
+          float rays = 0.52 + 0.48 * fbm(vec2(rayCoord, dir.y * 1.9 - slowT * 0.9));
+          float fineCurtains = 0.62 + 0.38 * sin(rayCoord * 2.8 + uTime * 0.45);
+
+          float elevMask = smoothstep(farRidge + 0.035, 0.16, dir.y) * (1.0 - smoothstep(0.38, 0.66, dir.y));
+          float altitudeT = clamp((dir.y - 0.11) / 0.38, 0.0, 1.0);
+          float lowerEdgeBoost = exp(-pow((dir.y - 0.17) * 10.5, 2.0)) * 0.52;
+
+          vec3 auroraEmerald = vec3(0.08, 0.72, 0.50);
+          vec3 auroraTeal = vec3(0.11, 0.52, 0.68);
+          vec3 auroraViolet = vec3(0.38, 0.18, 0.58);
+          vec3 auroraCol = mix(auroraEmerald, auroraTeal, smoothstep(0.14, 0.56, altitudeT));
+          auroraCol = mix(auroraCol, auroraViolet, smoothstep(0.50, 0.95, altitudeT));
+
+          float auroraMoonFade = smoothstep(0.965, 0.72, moonDot) * (1.0 - uDawnFactor * 0.88) * (1.0 - uCosmosFactor * 0.92);
+          float glacierBoost = 1.0 + uGlacierFactor * 0.78;
+          float auroraStrength = combinedRibbon * (rays * fineCurtains + lowerEdgeBoost) * elevMask * auroraMoonFade * glacierBoost * 0.42;
+          col += auroraCol * auroraStrength;
+        }
+
+        // --- LAYERED VOLUMETRIC NOCTURNAL & DAWN CLOUD DECKS (clearing smoothly in Cosmic Station!) ---
+        if (dir.y > 0.015 && uCosmosFactor < 0.96) {
           vec2 cloudUv = dir.xz / (dir.y + 0.24);
-          vec2 drift = vec2(uTime * 0.0055, uTime * 0.0022);
-          float cWarp = fbm(cloudUv * 0.75 + drift);
-          float cShape = fbm(cloudUv * vec2(1.45, 2.35) + drift * 1.6 + vec2(cWarp * 0.9, -cWarp * 0.5));
-          float cloudMask = smoothstep(0.50, 0.82, cShape) * smoothstep(0.03, 0.24, dir.y) * (1.0 - smoothstep(0.68, 0.95, dir.y) * 0.45);
-          // Dark cloud body silhouetted against stars + silver Mie forward-scattered rim near moon
-          float silverLining = pow(moonDot, 4.5) * 0.75 + pow(moonDot, 18.0) * 1.1;
-          vec3 darkCloud = vec3(0.010, 0.016, 0.028);
-          vec3 moonlitCloud = vec3(0.16, 0.22, 0.34) * (0.18 + silverLining);
-          col = mix(col, darkCloud + moonlitCloud, cloudMask * 0.46);
+          vec2 driftA = vec2(uTime * 0.0062, uTime * 0.0024);
+          vec2 driftB = vec2(-uTime * 0.0038, uTime * 0.0046);
+          float cWarp = fbm(cloudUv * 0.72 + driftA);
+          float highCirrus = fbm(cloudUv * vec2(1.42, 2.28) + driftA * 1.55 + vec2(cWarp * 0.9, -cWarp * 0.5));
+          float lowCumulus = fbm(cloudUv * vec2(0.88, 1.15) + driftB + vec2(cWarp * 0.65, cWarp * 0.45));
+          float elevBand = smoothstep(0.025, 0.20, dir.y) * (1.0 - smoothstep(0.64, 0.94, dir.y) * 0.42);
+          float cirrusMask = smoothstep(0.46, 0.80, highCirrus) * elevBand;
+          float cumulusMask = smoothstep(0.49, 0.78, lowCumulus) * smoothstep(0.03, 0.16, dir.y) * (1.0 - smoothstep(0.42, 0.74, dir.y));
+
+          float silverLining = pow(moonDot, 4.0) * 0.85 + pow(moonDot, 16.0) * 1.15;
+          float dawnEdge = pow(max(0.0, dot(dir, normalize(vec3(0.08, 0.18, -0.98)))), 2.8) * uDawnFactor;
+          vec3 darkCloud = mix(vec3(0.012, 0.019, 0.034), vec3(0.14, 0.095, 0.115), uDawnFactor);
+          darkCloud = mix(darkCloud, vec3(0.06, 0.028, 0.058), uAutumnFactor * 0.65);
+          vec3 moonlitCloud = vec3(0.19, 0.26, 0.39) * (0.20 + silverLining) * (1.0 - uDawnFactor * 0.55);
+          vec3 dawnLitCloud = vec3(0.62, 0.34, 0.20) * (0.24 + dawnEdge * 0.95) * uDawnFactor;
+          vec3 cloudCol = darkCloud + moonlitCloud + dawnLitCloud;
+
+          float cloudCover = clamp(cirrusMask * 0.44 + cumulusMask * 0.52, 0.0, 0.74) * (1.0 - uCosmosFactor);
+          col = mix(col, cloudCol, cloudCover);
         }
 
         // Far misty alpine mountain range with delicate moonlit ridge rim
         float farMask = 1.0 - smoothstep(farRidge - 0.003, farRidge + 0.005, dir.y);
         float farRim = smoothstep(farRidge - 0.012, farRidge, dir.y) * farMask;
         vec3 farMountainCol = mix(vec3(0.012, 0.020, 0.038), vec3(0.022, 0.036, 0.064), smoothstep(-0.02, farRidge, dir.y));
+        farMountainCol = mix(farMountainCol, vec3(0.005, 0.007, 0.016), uCosmosFactor);
         farMountainCol += vec3(0.055, 0.082, 0.135) * farRim * (0.35 + wideScatter * 8.0);
         col = mix(col, farMountainCol, farMask * 0.94);
 
         // Closer darker forested mountain foothills
         float nearMask = 1.0 - smoothstep(nearRidge - 0.003, nearRidge + 0.004, dir.y);
-        vec3 nearMountainCol = vec3(0.008, 0.014, 0.026);
+        vec3 nearMountainCol = mix(vec3(0.008, 0.014, 0.026), vec3(0.003, 0.005, 0.011), uCosmosFactor);
         col = mix(col, nearMountainCol, nearMask * 0.96);
 
         gl_FragColor = vec4(col, 1.0);
@@ -322,6 +423,7 @@ function createRealStarfield(): {
       uTime: { value: 0 },
       uPixelRatio: { value: 1 },
       uMoonDir: { value: MOON_DIR.clone() },
+      uStarVis: { value: 1.0 },
     },
     vertexShader: `
       attribute vec3 aColor;
@@ -331,6 +433,7 @@ function createRealStarfield(): {
       uniform float uTime;
       uniform float uPixelRatio;
       uniform vec3 uMoonDir;
+      uniform float uStarVis;
 
       varying vec3 vColor;
       varying float vMag;
@@ -385,7 +488,7 @@ function createRealStarfield(): {
 
         vColor = aColor;
         vMag = aMag;
-        vAlpha = horizonVis * moonClear * twinkle * (0.58 + pow(aMag, 0.72) * 0.68);
+        vAlpha = horizonVis * moonClear * twinkle * uStarVis * (0.58 + pow(aMag, 0.72) * 0.68);
 
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPos;
@@ -531,32 +634,46 @@ function createShootingStars(): {
   const entries: ShootingStarEntry[] = [];
   const specs = [
     {
-      start: new THREE.Vector3(-0.34, 0.44, -0.83).normalize(),
-      vel: new THREE.Vector3(0.42, -0.24, -0.08).normalize(),
-      period: 7.5,
-      offset: 1.6,
-      duration: 0.72,
+      start: new THREE.Vector3(-0.36, 0.46, -0.81).normalize(),
+      vel: new THREE.Vector3(0.44, -0.22, -0.07).normalize(),
+      period: 6.2,
+      offset: 0.9,
+      duration: 0.82,
     },
     {
-      start: new THREE.Vector3(0.48, 0.48, -0.74).normalize(),
-      vel: new THREE.Vector3(-0.38, -0.28, -0.1).normalize(),
-      period: 10.2,
-      offset: 4.8,
-      duration: 0.65,
+      start: new THREE.Vector3(0.46, 0.49, -0.74).normalize(),
+      vel: new THREE.Vector3(-0.40, -0.26, -0.09).normalize(),
+      period: 8.4,
+      offset: 3.1,
+      duration: 0.74,
     },
     {
       start: new THREE.Vector3(-0.12, 0.56, -0.82).normalize(),
-      vel: new THREE.Vector3(0.32, -0.34, -0.05).normalize(),
-      period: 12.6,
-      offset: 8.1,
-      duration: 0.68,
+      vel: new THREE.Vector3(0.34, -0.32, -0.05).normalize(),
+      period: 9.8,
+      offset: 5.4,
+      duration: 0.76,
     },
     {
-      start: new THREE.Vector3(0.24, 0.40, -0.88).normalize(),
-      vel: new THREE.Vector3(-0.44, -0.20, -0.06).normalize(),
-      period: 14.4,
-      offset: 11.3,
-      duration: 0.62,
+      start: new THREE.Vector3(0.24, 0.42, -0.87).normalize(),
+      vel: new THREE.Vector3(-0.46, -0.19, -0.06).normalize(),
+      period: 11.2,
+      offset: 7.2,
+      duration: 0.7,
+    },
+    {
+      start: new THREE.Vector3(-0.52, 0.36, -0.77).normalize(),
+      vel: new THREE.Vector3(0.48, -0.18, -0.08).normalize(),
+      period: 12.8,
+      offset: 2.3,
+      duration: 0.78,
+    },
+    {
+      start: new THREE.Vector3(0.08, 0.62, -0.78).normalize(),
+      vel: new THREE.Vector3(-0.30, -0.36, -0.05).normalize(),
+      period: 14.0,
+      offset: 9.6,
+      duration: 0.72,
     },
   ];
 
@@ -565,7 +682,7 @@ function createShootingStars(): {
     const pos = new Float32Array(6);
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const material = new THREE.LineBasicMaterial({
-      color: 0xeef5ff,
+      color: 0xf6f9ff,
       transparent: true,
       opacity: 0,
       fog: false,
@@ -715,51 +832,52 @@ function buildFloraGeometry(
   for (let i = 0; i < count; i++) {
     const z = rng() * FLORA_WRAP_LENGTH;
 
-    // Rich meadow & rose-canyon carpet across valley floor and towering cliffs
+    // Keep flowers and ferns seated organically along the riverbanks & hillsides
+    // (leaving the open river water clear for bamboo reflections, lotus pads, cranes & swimming koi!)
     const u = rng();
     const side = rng() < 0.5 ? -1 : 1;
     let lateralX: number;
-    if (u < 0.24) {
-      // Floor blooms & fern bed
-      lateralX = (rng() * 2 - 1) * 5.2;
+    if (u < 0.22) {
+      // Shoreline fern & low bloom edge
+      lateralX = side * (4.8 + rng() * 3.8);
     } else if (u < 0.78) {
       // Primary sloping rose & meadow canyon banks
-      const dist = 2.0 + Math.pow(rng(), 1.08) * (isLeaf ? 20.5 : 19.5);
+      const dist = 6.2 + Math.pow(rng(), 1.08) * (isLeaf ? 18.5 : 17.5);
       lateralX = side * dist;
     } else {
-      // High canyon ridges for continuous moonlit horizon glow
-      const dist = 17.5 + rng() * 16.0;
+      // High canyon ridges for continuous moonlit horizon texture
+      const dist = 18.0 + rng() * 15.5;
       lateralX = side * dist;
     }
 
     const liftY = isLeaf
-      ? 0.14 + rng() * 0.7
-      : 0.36 + rng() * 1.1 + (Math.abs(lateralX) > 10 ? rng() * 0.38 : 0);
+      ? 0.12 + rng() * 0.62
+      : 0.28 + rng() * 0.88 + (Math.abs(lateralX) > 11 ? rng() * 0.34 : 0);
 
     positions[i * 3] = lateralX;
     positions[i * 3 + 1] = liftY;
     positions[i * 3 + 2] = z;
 
-    // Weighted species distribution: ~56% lush photorealistic roses mingled with meadow species
+    // Weighted species distribution: balanced heirloom roses & woodland wild blooms
     let tileIdx: number;
     let isRose = false;
     if (isLeaf) {
       tileIdx = Math.floor(rng() * 4);
-    } else if (rng() < 0.56) {
+    } else if (rng() < 0.52) {
       tileIdx = roseTiles[Math.floor(rng() * roseTiles.length)];
       isRose = true;
     } else {
       tileIdx = meadowTiles[Math.floor(rng() * meadowTiles.length)];
     }
 
-    // Natural size variation (roses bloom slightly fuller so spiral petals shine)
-    const centerAtten = Math.abs(lateralX) < 3.5 ? 0.88 : 1.0;
-    const roseScaleBoost = isRose ? 1.14 : 1.0;
+    // Rich natural woodland scale — lush clustered wildflowers & mossy undergrowth complementing 3D ferns, sakura trees & bushes
+    const centerAtten = Math.abs(lateralX) < 8.5 ? 0.78 : 0.98;
+    const roseScaleBoost = isRose ? 1.02 : 0.96;
     scales[i] = isLeaf
-      ? (0.95 + Math.pow(rng(), 1.25) * 1.4) * centerAtten
-      : (0.58 + Math.pow(rng(), 1.48) * 1.36) * centerAtten * roseScaleBoost;
+      ? (0.85 + Math.pow(rng(), 1.25) * 1.05) * centerAtten
+      : (0.48 + Math.pow(rng(), 1.45) * 0.72) * centerAtten * roseScaleBoost;
 
-    // Organic color clusters along Z and lateral zones
+    // Natural moonlit botanical pigment with organic cluster variation
     const clusterWave =
       Math.sin(z * 0.08 + lateralX * 0.12) * 0.5 +
       Math.cos(z * 0.17 - lateralX * 0.09) * 0.5;
@@ -768,9 +886,9 @@ function buildFloraGeometry(
       Math.floor(paletteBias * palette.length) % palette.length;
     tmpColor.copy(palette[paletteIdx]);
     tmpColor.offsetHSL(
-      (rng() - 0.5) * 0.03,
-      (rng() - 0.5) * 0.05,
-      (rng() - 0.5) * 0.07
+      (rng() - 0.5) * 0.035,
+      isLeaf ? -0.02 : -0.08,
+      isLeaf ? -0.03 : -0.05
     );
     colors[i * 3] = tmpColor.r;
     colors[i * 3 + 1] = tmpColor.g;
@@ -827,11 +945,12 @@ function buildDustGeometry(count: number, seed: number): THREE.BufferGeometry {
 }
 
 const ROSE_PETAL_PALETTE = [
-  new THREE.Color('#c81d3b'), // Deep crimson velvet rose petal
-  new THREE.Color('#e03b58'), // Luminous ruby rose petal
-  new THREE.Color('#f4c4d2'), // Heirloom blush English rose petal
-  new THREE.Color('#f9eae3'), // Moonlit cream-ivory petal
-  new THREE.Color('#b62c64'), // Velvet magenta-berry rose petal
+  new THREE.Color('#f7bdd0'), // Classic soft Japanese Sakura blossom petal
+  new THREE.Color('#fde2eb'), // Moonlit blush sakura petal
+  new THREE.Color('#eb8fae'), // Romantic cherry-rose petal
+  new THREE.Color('#fff4f7'), // Delicate pearl-white cherry petal
+  new THREE.Color('#d94b6e'), // Accent crimson rose petal
+  new THREE.Color('#f3abc4'), // Pale sakura dusk pink petal
 ];
 
 const FIREFLY_PALETTE = [
@@ -848,11 +967,11 @@ function buildPetalGeometry(count: number, seed: number): THREE.BufferGeometry {
   const colors = new Float32Array(count * 3);
 
   for (let i = 0; i < count; i++) {
-    positions[i * 3] = (rng() * 2 - 1) * 19;
-    positions[i * 3 + 1] = rng() * 6.5;
+    positions[i * 3] = (rng() * 2 - 1) * 21;
+    positions[i * 3 + 1] = rng() * 11.5;
     positions[i * 3 + 2] = rng() * FLORA_WRAP_LENGTH;
 
-    scales[i] = 0.55 + rng() * 0.85;
+    scales[i] = 0.62 + rng() * 0.92;
     seeds[i] = rng();
 
     const col =
@@ -922,8 +1041,8 @@ function buildSplashGeometry(
     if (isFallingSpray) {
       // Gravity-accelerating free-fall water spray streaks launched cleanly off the curved waterfall lip
       const uTarget = isTier2
-        ? 0.352 + rng() * 0.014
-        : 0.158 + rng() * 0.012;
+        ? 0.189 + rng() * 0.008
+        : 0.084 + rng() * 0.007;
       const baseZ = VALLEY_LOOP_LENGTH * (1 - uTarget);
       positions[i * 3] = (rng() * 2 - 1) * (isTier2 ? 10.0 : 8.2);
       positions[i * 3 + 1] = 0.2 + rng() * 0.9;
@@ -934,13 +1053,13 @@ function buildSplashGeometry(
 
       vels[i * 3] = (rng() * 2 - 1) * 2.2;
       // Negative velocity triggers gravity-accelerated vertical free-fall mode in createSplashShaderMaterial
-      vels[i * 3 + 1] = isTier2 ? -(54.0 + rng() * 16.0) : -(38.0 + rng() * 12.0);
-      vels[i * 3 + 2] = -(18.5 + rng() * 7.5);
+      vels[i * 3 + 1] = isTier2 ? -(96.0 + rng() * 24.0) : -(64.0 + rng() * 18.0);
+      vels[i * 3 + 2] = -(21.5 + rng() * 8.5);
     } else {
       // Upward-billowing churning vapour mist clouds & splash bursts erupting from both deep plunge pools
       const uTarget = isTier2
-        ? 0.396 + rng() * 0.032
-        : 0.192 + rng() * 0.026;
+        ? 0.217 + rng() * 0.018
+        : 0.106 + rng() * 0.016;
       const baseZ = VALLEY_LOOP_LENGTH * (1 - uTarget);
       positions[i * 3] = (rng() * 2 - 1) * (isTier2 ? 12.5 : 10.0);
       positions[i * 3 + 1] = 0.4 + rng() * 3.4;
@@ -963,6 +1082,27 @@ function buildSplashGeometry(
   return geo;
 }
 
+function buildRainGeometry(count: number, seed: number): THREE.BufferGeometry {
+  const rng = createRng(seed);
+  const positions = new Float32Array(count * 3);
+  const speeds = new Float32Array(count);
+  const seeds = new Float32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = (rng() - 0.5) * 54.0;
+    positions[i * 3 + 1] = rng() * 28.0;
+    positions[i * 3 + 2] = (rng() - 0.5) * 68.0;
+    speeds[i] = rng();
+    seeds[i] = rng();
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+  return geo;
+}
+
 interface LightRayEntry {
   sprite: THREE.Sprite;
   baseZ: number;
@@ -981,11 +1121,19 @@ interface SideCascadeEntry {
   isCliffFall: boolean;
 }
 
+interface MoonbowEntry {
+  mesh: THREE.Mesh;
+  material: THREE.ShaderMaterial;
+  baseZ: number;
+  heightOffset: number;
+}
+
 export interface ValleyCallbacks {
   onLoaded?: () => void;
   onIntroDone?: () => void;
   onProgress?: (progress: number) => void;
   vignetteEl?: HTMLElement | null;
+  sprayEl?: HTMLElement | null;
   skipIntro?: boolean;
   initialProgress?: number;
 }
@@ -1004,6 +1152,11 @@ export class ValleyEngine {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly listener: THREE.AudioListener;
   private readonly textures: ValleyTextures;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly moonKeyLight: THREE.DirectionalLight;
+  private readonly moonRearRim: THREE.DirectionalLight;
+  private readonly sceneFog: THREE.Fog;
+  private readonly dynamicFogColor = new THREE.Color('#040712');
 
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
@@ -1024,12 +1177,16 @@ export class ValleyEngine {
   private readonly petalMaterial: THREE.ShaderMaterial;
   private readonly fireflyMaterial: THREE.ShaderMaterial;
   private readonly splashMaterial: THREE.ShaderMaterial;
+  private readonly rainMaterial: THREE.ShaderMaterial;
   private readonly cascadeMaterials: THREE.ShaderMaterial[];
   private readonly sideCascades: SideCascadeEntry[] = [];
+  private readonly moonbows: MoonbowEntry[] = [];
   private readonly lightRays: LightRayEntry[] = [];
   private readonly lakeMists: LightRayEntry[] = [];
   private readonly boat: RowboatController;
   private readonly ecosystem: EcosystemController;
+  private readonly wildlife: WildlifeController;
+  private readonly cosmos: CosmicVaultController;
   private readonly envRT: THREE.WebGLRenderTarget;
 
   private readonly mouseTarget = new THREE.Vector2(0, 0);
@@ -1102,8 +1259,9 @@ export class ValleyEngine {
 
     const fogColor = new THREE.Color('#040712');
     this.scene = new THREE.Scene();
-    this.scene.background = fogColor;
-    this.scene.fog = new THREE.Fog(fogColor.getHex(), 26, 118);
+    this.scene.background = this.dynamicFogColor;
+    this.sceneFog = new THREE.Fog(fogColor.getHex(), 26, 118);
+    this.scene.fog = this.sceneFog;
 
     // Subtle nocturnal PBR environment reflections (keeps boat wood, brass, stone & pine authentic at night)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -1113,18 +1271,18 @@ export class ValleyEngine {
     roomEnv.dispose();
     pmrem.dispose();
 
-    // Calibrated nocturnal moonlight lighting rig for PBR subjects (rowboat, traveler, forest, bridge, dock, arch)
-    const hemiLight = new THREE.HemisphereLight(0x526f9e, 0x0d1522, 0.96);
-    this.scene.add(hemiLight);
+    // Calibrated nocturnal-to-dawn lighting rig for PBR subjects (rowboat, pagodas, bamboo, bridges, cranes)
+    this.hemiLight = new THREE.HemisphereLight(0x526f9e, 0x0d1522, 0.96);
+    this.scene.add(this.hemiLight);
 
-    const moonKeyLight = new THREE.DirectionalLight(0xa4c6f5, 1.9);
-    moonKeyLight.position.copy(MOON_DIR).multiplyScalar(120);
-    this.scene.add(moonKeyLight);
+    this.moonKeyLight = new THREE.DirectionalLight(0xa4c6f5, 1.9);
+    this.moonKeyLight.position.copy(MOON_DIR).multiplyScalar(120);
+    this.scene.add(this.moonKeyLight);
 
-    // Gentle cool rear moonlight fill so boat stern, traveler's wool cloak & bridge masonry read cleanly from behind
-    const moonRearRim = new THREE.DirectionalLight(0x5a79ab, 0.72);
-    moonRearRim.position.set(-18, 28, 70);
-    this.scene.add(moonRearRim);
+    // Gentle cool rear moonlight fill (warming to rose-gold at dawn)
+    this.moonRearRim = new THREE.DirectionalLight(0x5a79ab, 0.72);
+    this.moonRearRim.position.set(-18, 28, 70);
+    this.scene.add(this.moonRearRim);
 
     this.camera = new THREE.PerspectiveCamera(56, width / height, 0.25, 320);
     this.listener = new THREE.AudioListener();
@@ -1163,6 +1321,10 @@ export class ValleyEngine {
     this.shootingStars = meteors.entries;
     this.scene.add(this.shootingStarGroup);
 
+    // 1e. Final Station Cosmic Observatory Vault (Ringed Gas Giant, Ocean Planet, Cratered Moon, Spiral Galaxies & Nebulae)
+    this.cosmos = createCosmicVault(maxAnisotropy);
+    this.scene.add(this.cosmos.group);
+
     // 2. Sculpted multi-biome relief valley terrain ribbon
     this.terrainMesh = createTerrainRibbon(
       this.textures.terrainTexture,
@@ -1181,16 +1343,20 @@ export class ValleyEngine {
     );
     this.scene.add(this.boulderMesh);
 
-    // 2d. Expansive 720-unit 6-biome nocturnal ecosystem (pine/redwood forest, stone arch bridge, wooden dock, rock arch, lilies & river lanterns)
+    // 2d. Expansive 720-unit 6-biome nocturnal ecosystem (pine/redwood forest, stone arch bridge, wooden dock, firefly cavern, sanctuary gate, rock arch, lilies & river lanterns)
     this.ecosystem = createValleyEcosystem(maxAnisotropy);
     this.scene.add(this.ecosystem.group);
 
-    // 2e. Handcrafted wooden clinker rowboat, warm bow ship lantern & seated human traveler rowing ahead
+    // 2e. Living nocturnal wildlife (gliding woodland owls, underwater swimming Koi fish & fluttering lantern moths)
+    this.wildlife = createValleyWildlife(maxAnisotropy);
+    this.scene.add(this.wildlife.group);
+
+    // 2f. Handcrafted wooden clinker rowboat, warm bow ship lantern & seated human traveler rowing ahead
     this.boat = createRowboatWithTraveler(maxAnisotropy);
     this.scene.add(this.boat.group);
 
-    // 3. Leaves & ferns (5,600 point-sprites in dense 180u sliding window across 720u topography)
-    const leafGeo = buildFloraGeometry(5600, true, 1087);
+    // 3. Lush ground moss & woodland foliage carpet (4,200 sprites complementing 500 3D ferns & 320 flowering bushes)
+    const leafGeo = buildFloraGeometry(4200, true, 1087);
     this.leafMaterial = createFloraShaderMaterial({
       atlas: this.textures.leafAtlas,
       gridCols: 2,
@@ -1206,8 +1372,8 @@ export class ValleyEngine {
     leafPoints.renderOrder = 1;
     this.scene.add(leafPoints);
 
-    // 4. Lush roses & glowing night flowers (8,400 point-sprites in dense 180u sliding window across 720u topography)
-    const flowerGeo = buildFloraGeometry(8400, false, 4099);
+    // 4. Lush nocturnal hillside wildflowers & heirloom blossoms (3,400 sprites + 320 3D flowering bushes & 60 Sakura trees)
+    const flowerGeo = buildFloraGeometry(3400, false, 4099);
     this.flowerMaterial = createFloraShaderMaterial({
       atlas: this.textures.flowerAtlas,
       gridCols: 4,
@@ -1238,7 +1404,7 @@ export class ValleyEngine {
       h: number,
       lipZ: number,
       plungeZ: number,
-      lipBow: number
+      recessBow: number
     ): THREE.PlaneGeometry => {
       const geo = new THREE.PlaneGeometry(w, h, 18, 36);
       const posAttr = geo.attributes.position as THREE.BufferAttribute;
@@ -1246,15 +1412,14 @@ export class ValleyEngine {
         const px = posAttr.getX(vi);
         const py = posAttr.getY(vi);
         const tFall = Math.max(0, Math.min(1, 1 - (py + h * 0.5) / h)); // 0 at curved brink -> 1 at plunge pool
-        // Exact analytical inverse of cubic smoothstep(s) so the volumetric mist veils hug the ballistic water sheet seamlessly!
         const sCurve = 0.5 - Math.sin(Math.asin(1 - 2 * tFall) / 3);
         const fallZ = lipZ + (plungeZ - lipZ) * sCurve;
         const midArc = Math.sin(tFall * Math.PI);
-        const centerBow =
-          Math.cos((px / (w * 0.5)) * Math.PI * 0.5) * lipBow * (0.35 + 0.65 * midArc);
-        // Subtle organic boulder-carved lip ripple across width
-        const lipNotch = Math.sin(px * 0.85) * 0.28 * (1 - tFall);
-        posAttr.setZ(vi, fallZ - centerBow + lipNotch);
+        // Tuck gently toward the cliff (+Z) instead of bowing outward (-Z) so the veil NEVER crosses the camera lens!
+        const cliffHug =
+          Math.cos((px / (w * 0.5)) * Math.PI * 0.5) * recessBow * (0.35 + 0.65 * midArc);
+        const lipNotch = Math.sin(px * 0.85) * 0.22 * (1 - tFall);
+        posAttr.setZ(vi, fallZ + cliffHug + lipNotch);
       }
       geo.computeVertexNormals();
       return geo;
@@ -1280,14 +1445,14 @@ export class ValleyEngine {
       return geo;
     };
 
-    // 2 Recessed Volumetric Spray Veils per Main Drop emerging smoothly from mid-fall into the plunge mist (never bleeding onto the brink lip!)
+    // 2 Recessed Volumetric Spray Veils per Main Drop tucked cleanly behind the monumental 192u ballistic water sheet
     const mainWaterfallSpecs = [
-      // Tier 1 (u: 0.158 -> 0.194, mid u = 0.176; veils emerge gently from y = 98 down to 63, well clear of the curved upper lip!)
-      { u: 0.176, exactMidY: 80.5, width: 18.8, height: 34.0, lipZ: 3.2, plungeZ: -13.6, lipBow: 1.4, lateralOffset: 0.0, mat: primaryCascadeMat, order: 1 },
-      { u: 0.176, exactMidY: 79.0, width: 20.6, height: 33.0, lipZ: 2.0, plungeZ: -15.2, lipBow: 2.4, lateralOffset: -0.2, mat: outerMistCascadeMat, order: 2 },
-      // Tier 2 Colossal Abyssal Drop (u: 0.352 -> 0.399, mid u = 0.3755; veils emerge gently from y = 52 down to -1!)
-      { u: 0.3755, exactMidY: 25.5, width: 22.5, height: 52.0, lipZ: 4.5, plungeZ: -17.5, lipBow: 1.8, lateralOffset: 0.0, mat: primaryCascadeMat, order: 1 },
-      { u: 0.3755, exactMidY: 24.0, width: 24.6, height: 50.0, lipZ: 3.0, plungeZ: -19.4, lipBow: 2.8, lateralOffset: 0.25, mat: outerMistCascadeMat, order: 2 },
+      // Tier 1 (u: 0.083 -> 0.108, mid u = 0.0955; 76u sheer drop from +192 to +116!)
+      { u: 0.0955, exactMidY: 144.0, width: 20.0, height: 64.0, lipZ: 5.6, plungeZ: -12.6, recessBow: 1.0, lateralOffset: 0.0, mat: primaryCascadeMat, order: 1 },
+      { u: 0.0955, exactMidY: 141.0, width: 21.8, height: 61.0, lipZ: 4.8, plungeZ: -13.4, recessBow: 0.5, lateralOffset: -0.2, mat: outerMistCascadeMat, order: 2 },
+      // Tier 2 Colossal Abyssal Drop (u: 0.188 -> 0.219, mid u = 0.2035; 116u monumental plunge from +116 to 0!)
+      { u: 0.2035, exactMidY: 46.0, width: 24.0, height: 98.0, lipZ: 7.2, plungeZ: -17.0, recessBow: 1.2, lateralOffset: 0.0, mat: primaryCascadeMat, order: 1 },
+      { u: 0.2035, exactMidY: 43.0, width: 26.0, height: 94.0, lipZ: 6.2, plungeZ: -18.0, recessBow: 0.6, lateralOffset: 0.25, mat: outerMistCascadeMat, order: 2 },
     ];
     for (const mw of mainWaterfallSpecs) {
       const geo = buildMainParabolicCurtainGeo(
@@ -1295,7 +1460,7 @@ export class ValleyEngine {
         mw.height,
         mw.lipZ,
         mw.plungeZ,
-        mw.lipBow
+        mw.recessBow
       );
       const mesh = new THREE.Mesh(geo, mw.mat);
       mesh.frustumCulled = false;
@@ -1311,7 +1476,7 @@ export class ValleyEngine {
       });
     }
 
-    // 10 Colossal Sheer Cliff-Face Canyon Waterfalls anchored inside the 54-unit dark basalt gorge & sanctuary cliffs
+    // 10 Colossal Sheer Cliff-Face Canyon Waterfalls anchored inside the towering 74-unit dark basalt gorge & sanctuary cliffs
     const cliffFallSpecs: {
       u: number;
       side: -1 | 1;
@@ -1322,19 +1487,19 @@ export class ValleyEngine {
       tiltZ: number;
     }[] = [
       // Approaching Tier 1 headwaters rim
-      { u: 0.145, side: 1, lateralDist: 21.5, width: 7.5, height: 22.0, rotY: -0.92, tiltZ: -0.08 },
-      // Deep Cypress Gorge towering basalt cliff waterfalls (Zone 3)
-      { u: 0.205, side: -1, lateralDist: 22.0, width: 10.5, height: 42.0, rotY: 0.84, tiltZ: 0.08 },
-      { u: 0.248, side: 1, lateralDist: 22.5, width: 11.5, height: 46.0, rotY: -0.76, tiltZ: -0.08 },
-      { u: 0.298, side: -1, lateralDist: 23.0, width: 10.5, height: 46.0, rotY: 0.78, tiltZ: 0.08 },
-      { u: 0.335, side: 1, lateralDist: 22.5, width: 11.0, height: 44.0, rotY: -0.82, tiltZ: -0.08 },
-      // Flanking the colossal 65u Tier 2 abyssal plunge into the Mirror Sanctuary Lake
-      { u: 0.398, side: 1, lateralDist: 24.5, width: 13.0, height: 52.0, rotY: -0.78, tiltZ: -0.08 },
-      { u: 0.432, side: -1, lateralDist: 25.0, width: 13.5, height: 52.0, rotY: 0.76, tiltZ: 0.08 },
+      { u: 0.077, side: 1, lateralDist: 21.5, width: 7.5, height: 30.0, rotY: -0.92, tiltZ: -0.08 },
+      // Deep Cypress Gorge towering basalt cliff waterfalls (Station 03)
+      { u: 0.115, side: -1, lateralDist: 22.0, width: 11.5, height: 64.0, rotY: 0.84, tiltZ: 0.08 },
+      { u: 0.136, side: 1, lateralDist: 22.5, width: 12.5, height: 68.0, rotY: -0.76, tiltZ: -0.08 },
+      { u: 0.160, side: -1, lateralDist: 23.0, width: 12.0, height: 66.0, rotY: 0.78, tiltZ: 0.08 },
+      { u: 0.178, side: 1, lateralDist: 22.5, width: 12.0, height: 64.0, rotY: -0.82, tiltZ: -0.08 },
+      // Flanking the colossal 116u Tier 2 abyssal plunge into the Mirror Sanctuary Lake
+      { u: 0.216, side: 1, lateralDist: 24.5, width: 14.0, height: 78.0, rotY: -0.78, tiltZ: -0.08 },
+      { u: 0.235, side: -1, lateralDist: 25.0, width: 14.5, height: 78.0, rotY: 0.76, tiltZ: 0.08 },
       // Distant monumental sanctuary lake cliff falls
-      { u: 0.485, side: 1, lateralDist: 28.0, width: 12.0, height: 46.0, rotY: -0.84, tiltZ: -0.08 },
-      { u: 0.565, side: -1, lateralDist: 28.0, width: 11.0, height: 42.0, rotY: 0.86, tiltZ: 0.08 },
-      { u: 0.625, side: 1, lateralDist: 26.0, width: 10.0, height: 36.0, rotY: -0.88, tiltZ: -0.08 },
+      { u: 0.264, side: 1, lateralDist: 28.0, width: 12.5, height: 58.0, rotY: -0.84, tiltZ: -0.08 },
+      { u: 0.305, side: -1, lateralDist: 28.0, width: 11.5, height: 52.0, rotY: 0.86, tiltZ: 0.08 },
+      { u: 0.334, side: 1, lateralDist: 26.0, width: 10.5, height: 46.0, rotY: -0.88, tiltZ: -0.08 },
     ];
     for (const s of cliffFallSpecs) {
       const geo = buildCliffCurtainGeo(s.width, s.height, 4.8, 1.2);
@@ -1369,8 +1534,8 @@ export class ValleyEngine {
     dustPoints.renderOrder = 3;
     this.scene.add(dustPoints);
 
-    // 5b. Floating & tumbling 3D crimson/blush rose petals in the night breeze (380 petals in 180u window)
-    const petalGeo = buildPetalGeometry(380, 3191);
+    // 5b. Swirling cherry-blossom (Sakura) & rose petals drifting through the breeze (1,450 petals in 180u window)
+    const petalGeo = buildPetalGeometry(1450, 3191);
     this.petalMaterial = createPetalShaderMaterial(FLORA_WRAP_LENGTH, fogColor);
     this.petalMaterial.uniforms.uResolution.value.set(width, height);
     this.petalMaterial.uniforms.uPixelRatio.value = pixelRatio;
@@ -1402,6 +1567,16 @@ export class ValleyEngine {
     splashPoints.renderOrder = 4;
     this.scene.add(splashPoints);
 
+    // 5e. Dynamic moonlit nocturnal drizzle streaks synchronized with river raindrop ripples (650 streaks)
+    const rainGeo = buildRainGeometry(650, 9137);
+    this.rainMaterial = createRainShaderMaterial(fogColor);
+    this.rainMaterial.uniforms.uResolution.value.set(width, height);
+    this.rainMaterial.uniforms.uPixelRatio.value = pixelRatio;
+    const rainPoints = new THREE.Points(rainGeo, this.rainMaterial);
+    rainPoints.frustumCulled = false;
+    rainPoints.renderOrder = 6;
+    this.scene.add(rainPoints);
+
     // 6. Volumetric moonlight ray sprites (28 soft diagonal shafts across 720u)
     const rayRng = createRng(9923);
     for (let i = 0; i < 28; i++) {
@@ -1431,35 +1606,36 @@ export class ValleyEngine {
       });
     }
 
-    // 6b. Low-lying drifting nocturnal valley, lake & dual-waterfall plunge mist wisps
+    // 6b. Low-lying drifting nocturnal valley, river-skimming & dual-waterfall plunge mist wisps
     const mistRng = createRng(6217);
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 48; i++) {
+      const isRiverSkim = i >= 34;
       const mat = new THREE.SpriteMaterial({
         map: this.textures.mistTexture,
         color: i % 2 === 0 ? 0x9ec0e6 : 0x89b6c8,
         transparent: true,
-        opacity: 0.14 + mistRng() * 0.1,
+        opacity: isRiverSkim ? 0.16 + mistRng() * 0.10 : 0.13 + mistRng() * 0.09,
         depthWrite: false,
         blending: THREE.NormalBlending,
       });
       const sprite = new THREE.Sprite(mat);
-      const sx = 16 + mistRng() * 14;
-      const sy = 4.2 + mistRng() * 3.4;
+      const sx = isRiverSkim ? 22 + mistRng() * 14 : 16 + mistRng() * 14;
+      const sy = isRiverSkim ? 2.4 + mistRng() * 1.8 : 4.2 + mistRng() * 3.4;
       sprite.scale.set(sx, sy, 1);
       sprite.renderOrder = 3;
       this.scene.add(sprite);
 
       this.lakeMists.push({
         sprite,
-        baseZ: (i / 36) * VALLEY_LOOP_LENGTH + mistRng() * 4,
-        lateralX: (mistRng() * 2 - 1) * 11.5,
-        heightOffset: 0.75 + mistRng() * 1.45,
+        baseZ: (i / 48) * VALLEY_LOOP_LENGTH + mistRng() * 4,
+        lateralX: isRiverSkim ? (mistRng() * 2 - 1) * 6.5 : (mistRng() * 2 - 1) * 11.5,
+        heightOffset: isRiverSkim ? 0.42 + mistRng() * 0.65 : 0.85 + mistRng() * 1.45,
         baseOpacity: mat.opacity,
         phase: mistRng() * Math.PI * 2,
       });
     }
 
-    // Dedicated billowing moonlit mist clouds rising deep out of both 45u & 65u waterfall chasms
+    // Dedicated billowing moonlit mist clouds rising deep out of both 58u & 82u waterfall chasms
     for (let i = 0; i < 24; i++) {
       const mat = new THREE.SpriteMaterial({
         map: this.textures.mistTexture,
@@ -1478,8 +1654,8 @@ export class ValleyEngine {
 
       const isTier2 = i >= 11;
       const uTarget = isTier2
-        ? 0.395 + ((i - 11) / 13) * 0.036 + mistRng() * 0.005
-        : 0.191 + (i / 11) * 0.028 + mistRng() * 0.005;
+        ? 0.215 + ((i - 11) / 13) * 0.020 + mistRng() * 0.003
+        : 0.105 + (i / 11) * 0.016 + mistRng() * 0.003;
       const baseZ = VALLEY_LOOP_LENGTH * (1 - uTarget);
       this.lakeMists.push({
         sprite,
@@ -1488,6 +1664,26 @@ export class ValleyEngine {
         heightOffset: 4.2 + mistRng() * (isTier2 ? 14.5 : 10.0),
         baseOpacity: mat.opacity,
         phase: mistRng() * Math.PI * 2,
+      });
+    }
+
+    // 6c. Dual Ethereal Lunar Rainbows (Moonbows) arched softly inside the plunge mist at the foot of both waterfalls!
+    const moonbowSpecs = [
+      { u: 0.114, width: 28, height: 15, heightOffset: 6.5 },
+      { u: 0.224, width: 36, height: 19, heightOffset: 8.5 },
+    ];
+    for (const mb of moonbowSpecs) {
+      const mbMat = createMoonbowShaderMaterial();
+      const mbGeo = new THREE.PlaneGeometry(mb.width, mb.height, 1, 1);
+      const mbMesh = new THREE.Mesh(mbGeo, mbMat);
+      mbMesh.frustumCulled = false;
+      mbMesh.renderOrder = 5;
+      this.scene.add(mbMesh);
+      this.moonbows.push({
+        mesh: mbMesh,
+        material: mbMat,
+        baseZ: VALLEY_LOOP_LENGTH * (1 - mb.u),
+        heightOffset: mb.heightOffset,
       });
     }
 
@@ -1627,6 +1823,8 @@ export class ValleyEngine {
     this.fireflyMaterial.uniforms.uPixelRatio.value = pixelRatio;
     this.splashMaterial.uniforms.uResolution.value.set(width, height);
     this.splashMaterial.uniforms.uPixelRatio.value = pixelRatio;
+    this.rainMaterial.uniforms.uResolution.value.set(width, height);
+    this.rainMaterial.uniforms.uPixelRatio.value = pixelRatio;
   };
 
   private onWheel = (e: WheelEvent): void => {
@@ -1705,15 +1903,16 @@ export class ValleyEngine {
       dt
     );
 
+    // Smooth interactive look-around parallax letting the viewer admire pagodas, moon, bridges & chasm freely
     this._camPos.set(
-      sample.x + this.mouseSmooth.x * 0.5 * this.mouseActiveSmooth,
-      sample.y + introLift + this.mouseSmooth.y * 0.3 * this.mouseActiveSmooth,
+      sample.x + this.mouseSmooth.x * 0.75 * this.mouseActiveSmooth,
+      sample.y + introLift + this.mouseSmooth.y * 0.42 * this.mouseActiveSmooth,
       sample.z
     );
 
     this._lookTarget.set(
-      sample.lookX + this.mouseSmooth.x * 2.2 * this.mouseActiveSmooth,
-      sample.lookY + this.mouseSmooth.y * 1.35 * this.mouseActiveSmooth,
+      sample.lookX + this.mouseSmooth.x * 5.2 * this.mouseActiveSmooth,
+      sample.lookY + this.mouseSmooth.y * 2.85 * this.mouseActiveSmooth,
       sample.lookZ
     );
 
@@ -1732,33 +1931,87 @@ export class ValleyEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    // Keep sky dome, real starfield, full moon & shooting stars anchored at astronomical infinity
+    // Evaluate continuous dusk -> starlit midnight aurora -> golden misty dawn atmosphere phase!
+    const atmo = getAtmospherePhase(this.camera.position.z);
+    this.dynamicFogColor.setRGB(atmo.fogR, atmo.fogG, atmo.fogB);
+    this.sceneFog.color.copy(this.dynamicFogColor);
+
+    // Smoothly shift PBR scene lighting temperature from silver moonlight to warm golden misty dawn
+    this.hemiLight.color.setRGB(
+      0.32 + atmo.dawnFactor * 0.44,
+      0.44 + atmo.dawnFactor * 0.18,
+      0.62 - atmo.dawnFactor * 0.14
+    );
+    this.hemiLight.groundColor.setRGB(
+      0.05 + atmo.dawnFactor * 0.14,
+      0.08 + atmo.dawnFactor * 0.07,
+      0.13 - atmo.dawnFactor * 0.03
+    );
+    this.hemiLight.intensity = 0.96 + atmo.dawnFactor * 0.38;
+    this.moonKeyLight.color.setRGB(
+      0.64 + atmo.dawnFactor * 0.36,
+      0.78 - atmo.dawnFactor * 0.08,
+      0.96 - atmo.dawnFactor * 0.44
+    );
+    this.moonKeyLight.intensity = 1.9 + atmo.dawnFactor * 0.52;
+    this.moonRearRim.color.setRGB(
+      0.35 + atmo.dawnFactor * 0.46,
+      0.47 + atmo.dawnFactor * 0.12,
+      0.67 - atmo.dawnFactor * 0.25
+    );
+
+    // Keep sky dome, real starfield, full moon, cosmic observatory vault & shooting stars anchored at astronomical infinity
     this.skyMesh.position.copy(this.camera.position);
-    (this.skyMesh.material as THREE.ShaderMaterial).uniforms.uTime.value =
-      this.elapsed;
+    const skyMat = this.skyMesh.material as THREE.ShaderMaterial;
+    skyMat.uniforms.uTime.value = this.elapsed;
+    skyMat.uniforms.uDawnFactor.value = atmo.dawnFactor;
+    skyMat.uniforms.uDuskFactor.value = atmo.duskFactor;
+    skyMat.uniforms.uAutumnFactor.value = atmo.autumnFactor;
+    skyMat.uniforms.uGlacierFactor.value = atmo.glacierFactor;
+    skyMat.uniforms.uCosmosFactor.value = atmo.cosmosFactor;
+    skyMat.uniforms.uCosmosStars.value = atmo.cosmosStars;
+    skyMat.uniforms.uCosmosNebulae.value = atmo.cosmosNebulae;
+    skyMat.uniforms.uCosmosGalaxies.value = atmo.cosmosGalaxies;
 
     this.starPoints.position.copy(this.camera.position);
     this.starMaterial.uniforms.uTime.value = this.elapsed;
+    this.starMaterial.uniforms.uStarVis.value = atmo.starVisibility;
 
     this.moonGroup.position.copy(this.camera.position);
-    // Subtle atmospheric breathing on the tight inner lunar aureole
+    // Smoothly yield the foreground moon to the 5 sequential Cosmic Observatory stations!
+    const moonFade = Math.max(0, 1 - atmo.cosmosFactor * 1.45);
+    this.moonGroup.visible = moonFade > 0.02;
     const haloSprite = this.moonGroup.children[0] as THREE.Sprite | undefined;
     if (haloSprite) {
       const haloBreath = 1 + Math.sin(this.elapsed * 0.45) * 0.035;
       haloSprite.scale.set(36 * haloBreath, 36 * haloBreath, 1);
       (haloSprite.material as THREE.SpriteMaterial).opacity =
-        0.30 + Math.sin(this.elapsed * 0.45) * 0.04;
+        (0.30 + Math.sin(this.elapsed * 0.45) * 0.04) * (1 - atmo.dawnFactor * 0.5) * moonFade;
     }
+
+    this.cosmos.update(
+      this.camera.position,
+      {
+        overall: atmo.cosmosFactor,
+        planets: atmo.cosmosPlanets,
+        stars: atmo.cosmosStars,
+        nebulae: atmo.cosmosNebulae,
+        meteors: atmo.cosmosMeteors,
+        galaxies: atmo.cosmosGalaxies,
+      },
+      this.elapsed,
+      state.progress
+    );
     this.shootingStarGroup.position.copy(this.camera.position);
 
-    // Update ephemeral shooting stars
+    // Update ephemeral shooting stars across the night sky (heightened in the Cosmic Observatory!)
     for (let i = 0; i < this.shootingStars.length; i++) {
       const m = this.shootingStars[i];
       const cycle = (this.elapsed + m.offset) % m.period;
       if (cycle < m.duration) {
         const t = cycle / m.duration;
-        const headTravel = t * 0.36;
-        const tailTravel = Math.max(0, headTravel - 0.075);
+        const headTravel = t * 0.42;
+        const tailTravel = Math.max(0, headTravel - 0.095);
         const radius = 190;
         const hx = (m.startDir.x + m.velDir.x * headTravel) * radius;
         const hy = (m.startDir.y + m.velDir.y * headTravel) * radius;
@@ -1770,23 +2023,40 @@ export class ValleyEngine {
         pos.setXYZ(0, tx, ty, tz);
         pos.setXYZ(1, hx, hy, hz);
         pos.needsUpdate = true;
-        m.material.opacity = Math.sin(t * Math.PI) * 0.72 * state.introProgress;
+        m.material.opacity =
+          Math.sin(t * Math.PI) * 0.85 * atmo.starVisibility * state.introProgress;
       } else {
         m.material.opacity = 0;
       }
     }
 
-    // Sync terrain ribbon, reflective lakes/waterfall, boulders & flora uniforms
+    // Sync terrain ribbon, reflective lakes/waterfall, boulders & flora uniforms with dynamic 9-biome atmosphere
     const terrainMat = this.terrainMesh.material as THREE.ShaderMaterial;
     terrainMat.uniforms.uCameraZ.value = this.camera.position.z;
     terrainMat.uniforms.uTime.value = this.elapsed;
+    terrainMat.uniforms.uDawnFactor.value = atmo.dawnFactor;
+    terrainMat.uniforms.uAutumnFactor.value = atmo.autumnFactor;
+    terrainMat.uniforms.uGlacierFactor.value = atmo.glacierFactor;
+    terrainMat.uniforms.uCosmosFactor.value = atmo.cosmosFactor;
+    terrainMat.uniforms.uFogColor.value.copy(this.dynamicFogColor);
 
     const lakeMat = this.lakeMesh.material as THREE.ShaderMaterial;
     lakeMat.uniforms.uCameraZ.value = this.camera.position.z;
     lakeMat.uniforms.uTime.value = this.elapsed;
+    lakeMat.uniforms.uDawnFactor.value = atmo.dawnFactor;
+    lakeMat.uniforms.uGlacierFactor.value = atmo.glacierFactor;
+    lakeMat.uniforms.uCosmosFactor.value = atmo.cosmosFactor;
+    lakeMat.uniforms.uFogColor.value.copy(this.dynamicFogColor);
+
+    const rainIntensity = getWeatherRainIntensity(
+      this.camera.position.z,
+      this.elapsed
+    );
+    lakeMat.uniforms.uRainIntensity.value = rainIntensity;
 
     const boulderMat = this.boulderMesh.material as THREE.ShaderMaterial;
     boulderMat.uniforms.uCameraZ.value = this.camera.position.z;
+    boulderMat.uniforms.uFogColor.value.copy(this.dynamicFogColor);
 
     const updateFloraUniforms = (mat: THREE.ShaderMaterial) => {
       mat.uniforms.uTime.value = this.elapsed;
@@ -1795,6 +2065,7 @@ export class ValleyEngine {
       mat.uniforms.uMouseActive.value = this.mouseActiveSmooth;
       mat.uniforms.uHoverProgress.value = state.hoverFactor;
       mat.uniforms.uIntroProgress.value = state.introProgress;
+      mat.uniforms.uFogColor.value.copy(this.dynamicFogColor);
     };
 
     updateFloraUniforms(this.leafMaterial);
@@ -1805,26 +2076,45 @@ export class ValleyEngine {
     this.dustMaterial.uniforms.uMouseNdc.value.copy(this.mouseSmooth);
     this.dustMaterial.uniforms.uMouseActive.value = this.mouseActiveSmooth;
     this.dustMaterial.uniforms.uHoverProgress.value = state.hoverFactor;
+    this.dustMaterial.uniforms.uFogColor.value.copy(this.dynamicFogColor);
 
     this.petalMaterial.uniforms.uTime.value = this.elapsed;
     this.petalMaterial.uniforms.uCameraZ.value = this.camera.position.z;
     this.petalMaterial.uniforms.uMouseNdc.value.copy(this.mouseSmooth);
     this.petalMaterial.uniforms.uMouseActive.value = this.mouseActiveSmooth;
+    this.petalMaterial.uniforms.uFogColor.value.copy(this.dynamicFogColor);
 
     this.fireflyMaterial.uniforms.uTime.value = this.elapsed;
     this.fireflyMaterial.uniforms.uCameraZ.value = this.camera.position.z;
 
     this.splashMaterial.uniforms.uTime.value = this.elapsed;
     this.splashMaterial.uniforms.uCameraZ.value = this.camera.position.z;
+    this.splashMaterial.uniforms.uFogColor.value.copy(this.dynamicFogColor);
+
+    this.rainMaterial.uniforms.uTime.value = this.elapsed;
+    this.rainMaterial.uniforms.uCameraPos.value.copy(this.camera.position);
+    this.rainMaterial.uniforms.uRainIntensity.value = rainIntensity;
+    this.rainMaterial.uniforms.uFogColor.value.copy(this.dynamicFogColor);
 
     for (let m = 0; m < this.cascadeMaterials.length; m++) {
       this.cascadeMaterials[m].uniforms.uTime.value = this.elapsed;
+      this.cascadeMaterials[m].uniforms.uFogColor.value.copy(this.dynamicFogColor);
     }
 
-    // Update hero wooden rowboat + seated rowing traveler & expansive 720u 6-biome ecosystem
+    // Drive spatial WebAudio environment (waterfall roar, bamboo wind rustle & distant bronze temple bells)
+    const templeProx = getTempleProximity(this.camera.position.z);
+    this.audioStore.updateEnvironment(
+      this.smoothWaterfall,
+      templeProx,
+      rainIntensity
+    );
+
+    // Update hero wooden rowboat + seated rowing traveler, expansive 720u 6-biome ecosystem & nocturnal wildlife
     const boatPose = sampleBoatPose(state.progress, this.elapsed);
+    lakeMat.uniforms.uBoatPos.value.set(boatPose.x, boatPose.y, boatPose.z);
     this.boat.update(boatPose, this.elapsed);
     this.ecosystem.update(this.camera.position.z, this.elapsed);
+    this.wildlife.update(this.camera.position.z, this.elapsed, boatPose.z);
 
     // Wrap sculpted 3-layer parabolic main waterfalls & colossal cliff-face waterfalls seamlessly along the canyon
     const minZ = this.camera.position.z - (VALLEY_LOOP_LENGTH - 22);
@@ -1849,7 +2139,7 @@ export class ValleyEngine {
       }
     }
 
-    // Wrap moonlight ray sprites smoothly ahead of camera
+    // Wrap volumetric moonlight & golden-dawn god rays smoothly ahead of camera
     for (let i = 0; i < this.lightRays.length; i++) {
       const ray = this.lightRays[i];
       const wrappedOffset =
@@ -1868,12 +2158,20 @@ export class ValleyEngine {
         worldZ
       );
 
+      // Shift volumetric god rays smoothly from silver moonlight to warm golden sunrise beams during dawn!
+      ray.sprite.material.color.setRGB(
+        0.66 + atmo.dawnFactor * 0.34,
+        0.78 + atmo.dawnFactor * 0.02,
+        0.96 - atmo.dawnFactor * 0.46
+      );
+
       const dist = Math.abs(worldZ - this.camera.position.z);
-      const nearFade = THREE.MathUtils.smoothstep(dist, 14, 34);
-      const farFade = 1 - THREE.MathUtils.smoothstep(dist, 95, 132);
+      const nearFade = THREE.MathUtils.smoothstep(dist, 12, 30);
+      const farFade = 1 - THREE.MathUtils.smoothstep(dist, 98, 138);
       const breath = 0.78 + 0.22 * Math.sin(this.elapsed * 0.55 + ray.phase);
+      const dawnBoost = 1.0 + atmo.dawnFactor * 0.72;
       ray.sprite.material.opacity =
-        ray.baseOpacity * nearFade * farFade * breath * state.introProgress;
+        ray.baseOpacity * nearFade * farFade * breath * dawnBoost * (1 - atmo.cosmosFactor * 0.92) * state.introProgress;
     }
 
     // Wrap drifting nocturnal valley, lake & waterfall plunge mist wisps
@@ -1906,7 +2204,28 @@ export class ValleyEngine {
         farFade *
         lakeBoost *
         breath *
+        (1 - atmo.cosmosFactor * 0.85) *
         state.introProgress;
+    }
+
+    // Wrap ethereal lunar rainbows (moonbows) arching softly inside the waterfall plunge mist
+    for (let i = 0; i < this.moonbows.length; i++) {
+      const mb = this.moonbows[i];
+      const wrappedOffset =
+        (((mb.baseZ - minZ) % VALLEY_LOOP_LENGTH) + VALLEY_LOOP_LENGTH) %
+        VALLEY_LOOP_LENGTH;
+      const worldZ = minZ + wrappedOffset;
+      const dist = this.camera.position.z - worldZ;
+      mb.mesh.visible = dist > 6 && dist < 96;
+      if (mb.mesh.visible) {
+        const wx = getPathCenterX(worldZ);
+        const wy = getWaterSurfaceY(worldZ) + mb.heightOffset;
+        mb.mesh.position.set(wx, wy, worldZ);
+        mb.material.uniforms.uTime.value = this.elapsed;
+        const nearFade = THREE.MathUtils.smoothstep(dist, 8, 22);
+        const farFade = 1 - THREE.MathUtils.smoothstep(dist, 56, 94);
+        mb.material.uniforms.uOpacity.value = 0.44 * nearFade * farFade * state.introProgress;
+      }
     }
 
     // Post-processing uniforms
@@ -1919,10 +2238,14 @@ export class ValleyEngine {
       this.bloomPass.strength = 0.40 + state.hoverFactor * 0.32;
     }
 
-    // Dynamic speed-reactive vignette overlay (consistent on both GPU and software WebGL)
+    // Dynamic speed-reactive vignette & waterfall camera-lens spray droplets overlay
     if (this.callbacks.vignetteEl) {
       const vigOpacity = 0.56 + state.speedNormalized * 0.44;
       this.callbacks.vignetteEl.style.opacity = vigOpacity.toFixed(3);
+    }
+    if (this.callbacks.sprayEl) {
+      const sprayOpacity = Math.max(0, Math.min(0.85, (this.smoothWaterfall - 0.14) * 1.05));
+      this.callbacks.sprayEl.style.opacity = sprayOpacity.toFixed(3);
     }
 
     // Fire onIntroDone every frame once intro finishes (matching original engine contract)
@@ -2023,6 +2346,8 @@ export class ValleyEngine {
     this.textures.dispose();
     this.boat.dispose();
     this.ecosystem.dispose();
+    this.wildlife.dispose();
+    this.cosmos.dispose();
     this.envRT.dispose();
 
     this.scene.traverse((obj) => {

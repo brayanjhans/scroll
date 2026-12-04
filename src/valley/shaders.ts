@@ -12,10 +12,10 @@ const vec3 MOON_DIR = vec3(${SHARED_MOON_DIR.x.toFixed(6)}, ${SHARED_MOON_DIR.y.
 float getPathCenterX(float z) {
   float a = z * TWO_PI_OVER_LOOP;
   return
-    sin(a) * 14.5 +
-    cos(a * 2.0 + 0.6) * 7.8 +
-    sin(a * 3.0 - 0.4) * 4.4 +
-    cos(a * 5.0 + 1.1) * 2.1;
+    sin(a) * 15.0 +
+    cos(a * 2.0 + 0.6) * 8.2 +
+    sin(a * 3.0 - 0.4) * 4.8 +
+    cos(a * 5.0 + 1.1) * 2.3;
 }
 
 float getLoopU(float z) {
@@ -24,10 +24,12 @@ float getLoopU(float z) {
 
 float getCascadeElevation(float z) {
   float u = getLoopU(z);
-  float drop1 = smoothstep(0.158, 0.194, u);
-  float drop2 = smoothstep(0.352, 0.399, u);
-  float climb = smoothstep(0.690, 0.985, u);
-  return 110.0 - 45.0 * drop1 - 65.0 * drop2 + 110.0 * climb;
+  float drop1 = smoothstep(0.083, 0.108, u);
+  float drop2 = smoothstep(0.188, 0.219, u);
+  float climb1 = smoothstep(0.346, 0.438, u);
+  float climb2 = smoothstep(0.438, 0.527, u);
+  float climb3 = smoothstep(0.527, 0.612, u);
+  return 192.0 - 76.0 * drop1 - 116.0 * drop2 + 44.0 * climb1 + 72.0 * climb2 + 76.0 * climb3;
 }
 
 float getWaterSurfaceY(float z) {
@@ -36,8 +38,8 @@ float getWaterSurfaceY(float z) {
 
 float getLakeBasinFactor(float z) {
   float u = getLoopU(z);
-  float narrowCreek = smoothstep(0.79, 0.84, u) * (1.0 - smoothstep(0.89, 0.94, u));
-  return 1.0 - narrowCreek * 0.42;
+  float narrowHighland = smoothstep(0.532, 0.558, u) * (1.0 - smoothstep(0.588, 0.612, u));
+  return 1.0 - narrowHighland * 0.26;
 }
 
 float getValleyHeight(float x, float z) {
@@ -47,12 +49,15 @@ float getValleyHeight(float x, float z) {
   float u = getLoopU(z);
 
   float cascadeElev = getCascadeElevation(z);
-  float gorgeWallBoost = smoothstep(0.155, 0.195, u) * (1.0 - smoothstep(0.45, 0.56, u));
-  float lakeOpenness = smoothstep(0.41, 0.48, u) * (1.0 - smoothstep(0.64, 0.72, u));
-  float bowlCoeff = 0.023 + gorgeWallBoost * 0.028 - lakeOpenness * 0.009;
-  float maxWallHeight = 28.0 + gorgeWallBoost * 26.0 - lakeOpenness * 6.0;
+  float gorgeWallBoost = smoothstep(0.082, 0.108, u) * (1.0 - smoothstep(0.242, 0.300, u));
+  float lakeOpenness = smoothstep(0.224, 0.268, u) * (1.0 - smoothstep(0.340, 0.382, u));
+  float cosmosOpenness = smoothstep(0.592, 0.625, u) * (1.0 - smoothstep(0.976, 0.996, u));
+
+  float bowlCoeff = 0.023 + gorgeWallBoost * 0.036 - lakeOpenness * 0.009 - cosmosOpenness * 0.014;
+  float maxWallHeight = 32.0 + gorgeWallBoost * 42.0 - lakeOpenness * 6.0 - cosmosOpenness * 21.0;
   float valleyBowl = min(maxWallHeight, dx * dx * bowlCoeff);
 
+  float reliefDamp = 1.0 - cosmosOpenness * 0.52;
   float slopeWeight = 0.24 + 0.76 * min(1.0, absDx / 12.0);
   float macroHills =
     sin(x * 0.11 + z * TWO_PI_OVER_LOOP * 4.0) * 1.95 +
@@ -65,18 +70,19 @@ float getValleyHeight(float x, float z) {
     1.25 *
     clamp((absDx - 7.5) / 13.0, 0.0, 1.0);
 
-  float hillWave = (macroHills + microRelief) * slopeWeight + ridgeCrest;
+  float hillWave = ((macroHills + microRelief) * slopeWeight + ridgeCrest) * reliefDamp;
 
-  float wf1 = smoothstep(0.152, 0.164, u) * (1.0 - smoothstep(0.190, 0.204, u));
-  float wf2 = smoothstep(0.346, 0.358, u) * (1.0 - smoothstep(0.395, 0.410, u));
+  float wf1 = smoothstep(0.080, 0.088, u) * (1.0 - smoothstep(0.104, 0.114, u));
+  float wf2 = smoothstep(0.184, 0.192, u) * (1.0 - smoothstep(0.215, 0.224, u));
   float isWaterfallZone = max(wf1, wf2);
-  float isMidGorge = smoothstep(0.195, 0.222, u) * (1.0 - smoothstep(0.332, 0.352, u));
-  float isSanctuaryLake = smoothstep(0.400, 0.442, u) * (1.0 - smoothstep(0.64, 0.70, u));
-  float troughWidthSq = 40.0 - isWaterfallZone * 6.0 + isMidGorge * 24.0 + isSanctuaryLake * 68.0;
+  float isMidGorge = smoothstep(0.106, 0.125, u) * (1.0 - smoothstep(0.176, 0.190, u));
+  float isSanctuaryLake = smoothstep(0.218, 0.248, u) * (1.0 - smoothstep(0.340, 0.372, u));
+  float isCosmicLake = smoothstep(0.590, 0.620, u) * (1.0 - smoothstep(0.978, 0.998, u));
+  float troughWidthSq = 40.0 - isWaterfallZone * 6.0 + isMidGorge * 24.0 + isSanctuaryLake * 68.0 + isCosmicLake * 115.0;
 
   float lakeFactor = getLakeBasinFactor(z);
   float troughMask = exp(-(dx * dx) / troughWidthSq);
-  float lakeCarve = lakeFactor * troughMask * (2.7 + isMidGorge * 0.6 + isSanctuaryLake * 1.4);
+  float lakeCarve = lakeFactor * troughMask * (2.7 + isMidGorge * 0.6 + isSanctuaryLake * 1.4 + isCosmicLake * 1.6);
 
   return cascadeElev + valleyBowl + hillWave - lakeCarve;
 }
@@ -154,15 +160,17 @@ export function createFloraShaderMaterial(
         float localWaterY = getWaterSurfaceY(worldZ);
         float slopeDrop = max(0.0, (getCascadeElevation(worldZ + 1.0) - getCascadeElevation(worldZ - 1.0)) * 0.5);
 
-        // Keep open reflective rivers & the rushing waterfall chute completely unobstructed
-        float isFloatingBlossom = step(0.93, aSeed) * (1.0 - uIsLeaf) * (1.0 - smoothstep(0.05, 0.16, slopeDrop));
+        // Keep open reflective rivers, the rushing waterfall chute & the 5-station cosmic mirror summit unobstructed
+        float worldU = getLoopU(worldZ);
+        float inCosmos = smoothstep(0.588, 0.616, worldU) * (1.0 - smoothstep(0.976, 0.998, worldU));
+        float isFloatingBlossom = step(0.93, aSeed) * (1.0 - uIsLeaf) * (1.0 - smoothstep(0.05, 0.16, slopeDrop)) * (1.0 - inCosmos);
         float inChute = smoothstep(0.25, 0.75, slopeDrop);
-        if (groundY < localWaterY + 0.18 || (inChute > 0.2 && abs(latX) < 11.0)) {
+        if (groundY < localWaterY + 0.18 || (inChute > 0.2 && abs(latX) < 11.0) || (inCosmos > 0.2 && abs(latX) < 20.0)) {
           if (isFloatingBlossom > 0.5 && inChute < 0.1) {
             groundY = localWaterY - 0.16;
           } else {
             float pushSign = latX >= 0.0 ? 1.0 : -1.0;
-            latX = pushSign * max(abs(latX) + 5.6 + aSeed * 2.6, inChute * 12.2 + aSeed * 3.0);
+            latX = pushSign * max(abs(latX) + 5.6 + aSeed * 2.6, max(inChute * 12.2, inCosmos * 24.0) + aSeed * 3.0);
             worldX = centerX + latX;
             groundY = max(localWaterY + 0.16, getValleyHeight(worldX, worldZ));
           }
@@ -236,15 +244,20 @@ export function createFloraShaderMaterial(
         float sizePx = (aScale * growth * hoverSizeScale * cursorSizeBoost * bokehExpand * baseScale * resScale) / max(2.4, viewDist);
         gl_PointSize = clamp(sizePx, 2.0, 168.0 * uPixelRatio);
 
-        // Smooth near & far fade
+        // Smooth near & far fade + biome botanical realism (no summer roses on glacier snow or cosmic obsidian mirror shores!)
+        float inGlacier = smoothstep(0.432, 0.456, worldU) * (1.0 - smoothstep(0.514, 0.538, worldU));
+        float inAutumn = smoothstep(0.340, 0.368, worldU) * (1.0 - smoothstep(0.424, 0.448, worldU));
+        float biomeVis = (1.0 - inCosmos * 0.98) * (1.0 - inGlacier * (1.0 - uIsLeaf * 0.35));
         float nearFade = smoothstep(3.6, 8.8, viewDist);
         float farFade = 1.0 - smoothstep(120.0, 158.0, viewDist);
-        vAlpha = nearFade * farFade * introEase;
+        vAlpha = nearFade * farFade * introEase * biomeVis;
 
         // Depth fog factor
         vFogFactor = smoothstep(26.0, 142.0, viewDist);
 
-        vColor = aColor;
+        // Frost-dusted alpine ferns in Glacier and twilight crimson-gold tint in Autumn
+        vec3 biomeCol = mix(aColor, aColor * vec3(1.18, 0.86, 0.76), inAutumn * 0.65);
+        vColor = mix(biomeCol, vec3(0.68, 0.84, 0.96), inGlacier * 0.78);
         vTile = aTile;
         // Organic botanical sway/tilt responding to rolling wind gusts & cursor sweep
         float maxTilt = mix(0.84, 0.55, uIsLeaf);
@@ -516,6 +529,10 @@ export function createTerrainShaderMaterial(
       uTime: { value: 0 },
       uTerrainMap: { value: terrainTexture },
       uFogColor: { value: fogColor.clone() },
+      uDawnFactor: { value: 0 },
+      uAutumnFactor: { value: 0 },
+      uGlacierFactor: { value: 0 },
+      uCosmosFactor: { value: 0 },
     },
     vertexShader: `
       ${GLSL_TERRAIN_FUNCTIONS}
@@ -558,6 +575,10 @@ export function createTerrainShaderMaterial(
     fragmentShader: `
       uniform sampler2D uTerrainMap;
       uniform vec3 uFogColor;
+      uniform float uDawnFactor;
+      uniform float uAutumnFactor;
+      uniform float uGlacierFactor;
+      uniform float uCosmosFactor;
 
       varying vec3 vWorldPos;
       varying vec3 vNormal;
@@ -587,32 +608,46 @@ export function createTerrainShaderMaterial(
         float heightAboveWater = vHeightAboveWater;
         float slope = 1.0 - clamp(N.y, 0.0, 1.0);
 
-        // Smooth 6-biome weights along the 720-unit valley loop
-        float gorgeBiome = smoothstep(0.175, 0.215, vLoopU) * (1.0 - smoothstep(0.34, 0.38, vLoopU));
-        float sanctuaryBiome = smoothstep(0.38, 0.43, vLoopU) * (1.0 - smoothstep(0.65, 0.71, vLoopU));
-        float highlandBiome = smoothstep(0.68, 0.74, vLoopU) * (1.0 - smoothstep(0.95, 1.0, vLoopU));
+        // Smooth 13-station biome weights along the 1300-unit ecosystem loop
+        float gorgeBiome = smoothstep(0.100, 0.125, vLoopU) * (1.0 - smoothstep(0.180, 0.210, vLoopU));
+        float sanctuaryBiome = smoothstep(0.214, 0.244, vLoopU) * (1.0 - smoothstep(0.335, 0.365, vLoopU));
+        float autumnBiome = smoothstep(0.340, 0.370, vLoopU) * (1.0 - smoothstep(0.422, 0.450, vLoopU));
+        float glacierBiome = smoothstep(0.432, 0.458, vLoopU) * (1.0 - smoothstep(0.512, 0.540, vLoopU));
+        float highlandBiome = smoothstep(0.520, 0.548, vLoopU) * (1.0 - smoothstep(0.592, 0.618, vLoopU));
+        float cosmosBiome = smoothstep(0.590, 0.618, vLoopU) * (1.0 - smoothstep(0.974, 0.998, vLoopU));
 
-        // Biome-tailored ground textures:
-        // Zone 1: Velvety emerald moss & woodland loam
+        // Biome-tailored realistic ground palettes:
+        // Zone 1: Velvety emerald moss & sakura woodland loam
         vec3 mossyMeadow = vec3(0.028, 0.072, 0.046) + surfaceTex * vec3(0.62, 1.12, 0.68);
         // Zone 3: Damp blue-slate canyon shale & lichen ledges
         vec3 gorgeShale = vec3(0.028, 0.044, 0.068) + surfaceTex * vec3(0.54, 0.72, 1.05);
         // Zone 5: Silver-pebbled twilight sanctuary moss with faint bioluminescent teal shore glow
         vec3 sanctuaryBank = vec3(0.024, 0.062, 0.072) + surfaceTex * vec3(0.58, 0.96, 1.02);
-        // Zone 6: Warm russet-amber redwood pine-needle forest carpet
+        // Zone 6 (NEW): Warm crimson fallen maple leaves & twilight lavender-heather hillsides
+        vec3 autumnCarpet = vec3(0.135, 0.042, 0.062) + surfaceTex * vec3(1.42, 0.58, 0.78);
+        // Zone 7 (NEW): Moonlit alpine snowpack & wind-scoured glacial frost ridges
+        vec3 glacierSnow = vec3(0.24, 0.31, 0.42) + surfaceTex * vec3(0.78, 0.92, 1.12);
+        // Zone 8: Warm russet-amber dawn redwood pine-needle forest carpet
         vec3 highlandNeedle = vec3(0.088, 0.058, 0.038) + surfaceTex * vec3(1.32, 0.88, 0.52);
+        // Zone 9 (NEW): Dark volcanic obsidian & basalt caldera rim for the Cosmic Mirror Observatory
+        vec3 cosmosObsidian = vec3(0.014, 0.018, 0.032) + surfaceTex * vec3(0.24, 0.30, 0.46);
 
         vec3 biomeFloor = mossyMeadow;
         biomeFloor = mix(biomeFloor, gorgeShale, gorgeBiome * 0.85);
         biomeFloor = mix(biomeFloor, sanctuaryBank, sanctuaryBiome * 0.88);
+        biomeFloor = mix(biomeFloor, autumnCarpet, autumnBiome * 0.92);
+        biomeFloor = mix(biomeFloor, glacierSnow, glacierBiome * 0.94);
         biomeFloor = mix(biomeFloor, highlandNeedle, highlandBiome * 0.88);
+        biomeFloor = mix(biomeFloor, cosmosObsidian, cosmosBiome * 0.95);
 
-        // Wet shore pebbles & river stone
+        // Wet shore pebbles & glacial frost-rim stones
         vec3 wetShore = mix(
           vec3(0.024, 0.048, 0.064),
           vec3(0.030, 0.066, 0.078),
           sanctuaryBiome
         ) * (0.68 + surfaceTex.r * 2.2);
+        wetShore = mix(wetShore, vec3(0.14, 0.22, 0.32) * (0.78 + surfaceTex.b * 1.4), glacierBiome * 0.82);
+        wetShore = mix(wetShore, vec3(0.012, 0.016, 0.028) * (0.7 + surfaceTex.b * 1.3), cosmosBiome * 0.9);
 
         // Stratified horizontal basalt cliff ledges & wet vertical fissures visible across canyons & waterfalls
         float strataBand = 0.5 + 0.5 * sin(vWorldPos.y * 0.72 + sin(vWorldPos.x * 0.28 + vWorldPos.z * 0.16) * 2.2);
@@ -621,38 +656,59 @@ export function createTerrainShaderMaterial(
         vec3 basaltCrag = vec3(0.048, 0.062, 0.092) * (0.58 + surfaceTex.b * 1.9);
         vec3 wetStratifiedCliff = mix(vec3(0.014, 0.022, 0.036), vec3(0.082, 0.106, 0.146), strataBand * 0.68 + verticalFissure * 0.22);
         basaltCrag = mix(basaltCrag, wetStratifiedCliff, sheerCliff * 0.84);
+        // Dust glacial slopes with sparkling alpine snow while leaving steep faces dark glacial slate
+        float snowMantle = glacierBiome * (1.0 - smoothstep(0.28, 0.68, slope)) * smoothstep(0.2, 2.2, heightAboveWater);
+        basaltCrag = mix(basaltCrag, vec3(0.32, 0.40, 0.52), snowMantle * 0.78);
 
         float rockWeight = smoothstep(0.14, 0.44, slope) + smoothstep(4.5, 13.0, heightAboveWater) * 0.52;
+        rockWeight *= (1.0 - glacierBiome * 0.35);
         vec3 albedo = mix(biomeFloor, basaltCrag, clamp(rockWeight, 0.0, 1.0));
 
         float wetMask = 1.0 - smoothstep(-0.08, 0.95, heightAboveWater);
         albedo = mix(albedo, wetShore, wetMask);
 
-        // Cool silver-indigo moonlight directional key aligned with real moon + wet stratified basalt ledge glints
+        // Cool silver-indigo moonlight directional key aligned with real moon + biome temperature shifts
         vec3 moonDir = normalize(vec3(${SHARED_MOON_DIR.x.toFixed(6)}, ${(SHARED_MOON_DIR.y + 0.18).toFixed(6)}, ${SHARED_MOON_DIR.z.toFixed(6)}));
         float NdotL = max(0.0, dot(N, moonDir));
         float wrapDiff = max(0.0, (dot(N, moonDir) + 0.38) / 1.38);
 
         vec3 H = normalize(moonDir + V);
         float specPow = mix(18.0, 64.0, max(wetMask, sheerCliff));
-        float spec = pow(max(0.0, dot(N, H)), specPow) * (0.06 + wetMask * 0.20 + sheerCliff * (0.28 + strataBand * 0.24));
+        float frostSparkle = glacierBiome * pow(max(0.0, dot(N, H)), 42.0) * (0.35 + surfaceTex.g * 1.2) * 0.36;
+        float spec = pow(max(0.0, dot(N, H)), specPow) * (0.06 + wetMask * 0.20 + sheerCliff * (0.28 + strataBand * 0.24)) + frostSparkle;
 
         float rim = pow(1.0 - max(0.0, dot(N, V)), 3.0) * smoothstep(1.2, 12.0, heightAboveWater);
 
-        vec3 lit = albedo * (vec3(0.24, 0.31, 0.44) + vec3(0.58, 0.72, 0.96) * wrapDiff);
-        // Subtle bioluminescent sanctuary shore bounce & warm highland bounce
+        vec3 keyColor = mix(vec3(0.58, 0.72, 0.96), vec3(1.02, 0.72, 0.46), uDawnFactor);
+        keyColor = mix(keyColor, vec3(0.92, 0.62, 0.66), uAutumnFactor * 0.65);
+        keyColor = mix(keyColor, vec3(0.72, 0.88, 1.05), uGlacierFactor * 0.70);
+        keyColor = mix(keyColor, vec3(0.42, 0.54, 0.82), uCosmosFactor * 0.75);
+
+        vec3 ambColor = mix(vec3(0.24, 0.31, 0.44), vec3(0.38, 0.28, 0.24), uDawnFactor);
+        ambColor = mix(ambColor, vec3(0.34, 0.22, 0.30), uAutumnFactor * 0.55);
+        ambColor = mix(ambColor, vec3(0.30, 0.40, 0.54), uGlacierFactor * 0.65);
+        ambColor = mix(ambColor, vec3(0.16, 0.20, 0.34), uCosmosFactor * 0.75);
+
+        vec3 lit = albedo * (ambColor + keyColor * wrapDiff);
         float shoreBand = (1.0 - wetMask) * (1.0 - smoothstep(2.5, 11.0, heightAboveWater));
         vec3 biomeBounce = mix(
           vec3(0.038, 0.030, 0.044),
           vec3(0.018, 0.062, 0.068),
           sanctuaryBiome
         );
-        biomeBounce = mix(biomeBounce, vec3(0.056, 0.038, 0.022), highlandBiome);
+        biomeBounce = mix(biomeBounce, vec3(0.088, 0.034, 0.056), autumnBiome);
+        biomeBounce = mix(biomeBounce, vec3(0.048, 0.082, 0.118), glacierBiome);
+        biomeBounce = mix(biomeBounce, vec3(0.068, 0.044, 0.024), max(highlandBiome, uDawnFactor * 0.8));
+        biomeBounce = mix(biomeBounce, vec3(0.016, 0.024, 0.054), cosmosBiome);
         lit += biomeBounce * shoreBand * (0.5 + 0.5 * NdotL);
-        lit += vec3(0.38, 0.50, 0.70) * spec;
-        lit += vec3(0.12, 0.18, 0.30) * rim * 0.52;
 
-        vec3 horizonFog = mix(uFogColor, vec3(0.010, 0.017, 0.030), smoothstep(0.45, 1.0, vFog));
+        vec3 specCol = mix(vec3(0.38, 0.50, 0.70), vec3(0.76, 0.58, 0.40), uDawnFactor);
+        specCol = mix(specCol, vec3(0.68, 0.84, 1.0), uGlacierFactor * 0.7);
+        lit += specCol * spec;
+        lit += mix(vec3(0.12, 0.18, 0.30), vec3(0.34, 0.22, 0.14), uDawnFactor) * rim * 0.52;
+
+        vec3 horizonFog = mix(uFogColor, mix(vec3(0.010, 0.017, 0.030), vec3(0.18, 0.11, 0.09), uDawnFactor), smoothstep(0.45, 1.0, vFog));
+        horizonFog = mix(horizonFog, vec3(0.004, 0.006, 0.016), uCosmosFactor);
         float edgeMist = smoothstep(0.64, 1.0, vLateral);
         lit = mix(lit, horizonFog, clamp(vFog + edgeMist * 0.68, 0.0, 1.0));
 
@@ -677,6 +733,11 @@ export function createLakeShaderMaterial(
       uCameraZ: { value: 0 },
       uTime: { value: 0 },
       uFogColor: { value: fogColor.clone() },
+      uBoatPos: { value: new THREE.Vector3(0, 0, -10) },
+      uRainIntensity: { value: 0.45 },
+      uDawnFactor: { value: 0 },
+      uGlacierFactor: { value: 0 },
+      uCosmosFactor: { value: 0 },
     },
     vertexShader: `
       ${GLSL_TERRAIN_FUNCTIONS}
@@ -715,14 +776,14 @@ export function createLakeShaderMaterial(
         // Realistic channel flow velocity profile: faster in deep mid-stream, gentler near mossy banks
         vChannelVel = mix(0.58, 1.35, exp(-(position.x * position.x) / 28.0));
 
-        // Dual smooth ballistic waterfall crest acceleration lips (Tier 1: u~0.158, Tier 2: u~0.352)
-        float lip1 = smoothstep(0.144, 0.159, u) * (1.0 - smoothstep(0.164, 0.174, u));
-        float lip2 = smoothstep(0.338, 0.353, u) * (1.0 - smoothstep(0.359, 0.371, u));
+        // Dual smooth ballistic waterfall crest acceleration lips (Tier 1: u~0.084, Tier 2: u~0.189)
+        float lip1 = smoothstep(0.075, 0.085, u) * (1.0 - smoothstep(0.089, 0.096, u));
+        float lip2 = smoothstep(0.180, 0.190, u) * (1.0 - smoothstep(0.194, 0.202, u));
         vLipFoam = max(lip1, lip2);
 
-        // Dual churning whitewater plunge impact basins (Tier 1: u~0.194, Tier 2: u~0.399)
-        float plunge1 = smoothstep(0.188, 0.197, u) * (1.0 - smoothstep(0.208, 0.232, u));
-        float plunge2 = smoothstep(0.393, 0.404, u) * (1.0 - smoothstep(0.418, 0.450, u));
+        // Dual churning whitewater plunge impact basins (Tier 1: u~0.108, Tier 2: u~0.219)
+        float plunge1 = smoothstep(0.103, 0.110, u) * (1.0 - smoothstep(0.118, 0.136, u));
+        float plunge2 = smoothstep(0.214, 0.221, u) * (1.0 - smoothstep(0.230, 0.252, u));
         vPlungeFoam = max(plunge1 * 0.94, plunge2);
 
         vDepth = waterY - terrainY;
@@ -747,6 +808,11 @@ export function createLakeShaderMaterial(
 
       uniform float uTime;
       uniform vec3 uFogColor;
+      uniform vec3 uBoatPos;
+      uniform float uRainIntensity;
+      uniform float uDawnFactor;
+      uniform float uGlacierFactor;
+      uniform float uCosmosFactor;
 
       varying vec3 vWorldPos;
       varying vec3 vGeomNormal;
@@ -789,108 +855,222 @@ export function createLakeShaderMaterial(
         return v;
       }
 
+      // Procedural expanding concentric raindrop ripples across the nocturnal river surface
+      vec2 sampleRainRippleLayer(vec2 p, float t) {
+        vec2 cell = floor(p);
+        vec2 local = fract(p) - 0.5;
+        float rnd = hash21(cell);
+        float rnd2 = hash21(cell + 19.37);
+        vec2 center = (vec2(rnd, rnd2) - 0.5) * 0.55;
+        float cycle = fract(t * (0.72 + rnd * 0.45) + rnd2 * 6.28);
+        vec2 dVec = local - center;
+        float dist = length(dVec);
+        float radius = cycle * 0.46;
+        float ring = exp(-pow((dist - radius) * 26.0, 2.0)) * sin((dist - radius) * 48.0);
+        float lifeFade = (1.0 - cycle) * smoothstep(0.0, 0.08, cycle);
+        return normalize(dVec + 0.0001) * ring * lifeFade;
+      }
+
       void main() {
         if (vDepth < -0.02) discard;
         float shoreAlpha = smoothstep(0.0, 0.22, vDepth);
         if (shoreAlpha < 0.01) discard;
 
-        // Distance-aware normal damping so far river segments stay smooth and noise-free
-        float detailFade = 1.0 - smoothstep(18.0, 66.0, vViewDist);
-        float normalFade = mix(1.0, 0.22, smoothstep(20.0, 82.0, vViewDist));
+        // Distance-aware normal damping so far river segments stay silky and alias-free
+        float detailFade = 1.0 - smoothstep(16.0, 62.0, vViewDist);
+        float microFade = 1.0 - smoothstep(8.0, 34.0, vViewDist);
+        float normalFade = mix(1.0, 0.24, smoothstep(20.0, 82.0, vViewDist));
 
-        // --- NATURAL FLOWING RIVER CURRENT (ORGANIC MOVING RIPPLES + GENTLE STREAM WAKE, ZERO STREAKINESS) ---
-        float streamSpeed = mix(1.25, 4.6, vCascade) * vChannelVel;
+        // --- HIGH-DEFINITION 3-OCTAVE FLOWING RIVER CURRENT + MICRO CAPILLARY WAVELETS ---
+        float streamSpeed = mix(1.32, 4.8, vCascade) * vChannelVel;
         float flowZ = vWorldPos.z + uTime * streamSpeed;
 
-        // Balanced natural liquid ripples drifting downstream + gentle cross-current wavelets
-        vec2 rippleUvA = vec2(vWorldPos.x * 0.58 + uTime * 0.10, flowZ * 0.46);
-        vec2 rippleUvB = vec2(vWorldPos.x * 1.24 - uTime * 0.16, flowZ * 1.05 + uTime * 0.25);
-        float hC = fbmWater(rippleUvA) * 0.64 + fbmWater(rippleUvB) * 0.36 * detailFade;
-        float hX = fbmWater(rippleUvA + vec2(0.14, 0.0)) * 0.64 + fbmWater(rippleUvB + vec2(0.12, 0.0)) * 0.36 * detailFade;
-        float hZ = fbmWater(rippleUvA + vec2(0.0, 0.14)) * 0.64 + fbmWater(rippleUvB + vec2(0.0, 0.12)) * 0.36 * detailFade;
+        vec2 rippleUvA = vec2(vWorldPos.x * 0.54 + uTime * 0.09, flowZ * 0.44);
+        vec2 rippleUvB = vec2(vWorldPos.x * 1.28 - uTime * 0.16, flowZ * 1.08 + uTime * 0.26);
+        vec2 rippleUvC = vec2(vWorldPos.x * 2.85 + uTime * 0.28, flowZ * 2.35 - uTime * 0.42);
+        float hC = fbmWater(rippleUvA) * 0.56 + fbmWater(rippleUvB) * 0.30 * detailFade + vnoise(rippleUvC) * 0.14 * microFade;
+        float hX = fbmWater(rippleUvA + vec2(0.13, 0.0)) * 0.56 + fbmWater(rippleUvB + vec2(0.11, 0.0)) * 0.30 * detailFade + vnoise(rippleUvC + vec2(0.10, 0.0)) * 0.14 * microFade;
+        float hZ = fbmWater(rippleUvA + vec2(0.0, 0.13)) * 0.56 + fbmWater(rippleUvB + vec2(0.0, 0.11)) * 0.30 * detailFade + vnoise(rippleUvC + vec2(0.0, 0.10)) * 0.14 * microFade;
 
-        // Subtle organic current flow variation (gentle dark/cool liquid drift along channel)
-        float currentRibbon = fbmWater(vec2(vLateralX * 0.85 + hC * 0.5, flowZ * 0.24));
-        float currentStreak = smoothstep(0.54, 0.84, currentRibbon) * (1.0 - vCascade) * smoothstep(0.18, 0.9, vDepth);
+        // Subtle organic current flow ribbons & glassy surface eddies
+        float currentRibbon = fbmWater(vec2(vLateralX * 0.88 + hC * 0.55, flowZ * 0.24));
+        float currentStreak = smoothstep(0.52, 0.84, currentRibbon) * (1.0 - vCascade) * smoothstep(0.18, 0.9, vDepth);
+
+        // Physical V-shaped hydrodynamic wake trailing smoothly behind the wooden rowboat (broken frothy water ripples)
+        float dzWake = vWorldPos.z - uBoatPos.z; // positive behind the stern (+Z)
+        float dxWake = vWorldPos.x - uBoatPos.x;
+        float wakeBehind = smoothstep(-0.2, 1.2, dzWake) * (1.0 - smoothstep(3.8, 12.0, dzWake));
+        float vArmDist = abs(abs(dxWake) - (0.48 + max(0.0, dzWake) * 0.22));
+        float vArmMask = exp(-vArmDist * vArmDist * 5.2) * wakeBehind * (1.0 - vCascade);
+        float wakeWave = sin(vArmDist * 13.5 - uTime * 6.8) * vArmMask;
+        float wakeTurb = fbmWater(vec2(dxWake * 2.4, dzWake * 1.4 - uTime * 2.8));
+        float wakeFoam = smoothstep(0.38, 0.88, vArmMask * (0.42 + 0.92 * wakeTurb)) * (1.0 - smoothstep(1.8, 7.8, dzWake));
+
+        // Dynamic expanding concentric raindrop ripples across the river when moonlit drizzle falls!
+        vec2 rainGrad = vec2(0.0);
+        float rainRingGlint = 0.0;
+        if (uRainIntensity > 0.02 && microFade > 0.02) {
+          vec2 r1 = sampleRainRippleLayer(vWorldPos.xz * 0.62, uTime);
+          vec2 r2 = sampleRainRippleLayer(vWorldPos.xz * 0.94 + vec2(17.3, 9.1), uTime * 1.18 + 2.4);
+          rainGrad = (r1 + r2 * 0.78) * uRainIntensity * microFade * (1.0 - vCascade * 0.85);
+          rainRingGlint = clamp(length(rainGrad) * 0.85, 0.0, 0.65);
+        }
 
         // Concentric turbulent ripples radiating outward from the waterfall plunge impact basins
         float plungeRipple = sin(length(vec2(vLateralX * 0.75, fract(vLoopU * 8.0) * 4.5)) * 5.2 - uTime * 6.5) * vPlungeFoam * 0.14;
 
-        float slopeAmp = 0.52 * normalFade;
+        float slopeAmp = 0.62 * normalFade * (1.0 - uCosmosFactor * 0.72);
         vec3 rippleOffset = vec3(
-          (hC - hX) * slopeAmp + plungeRipple,
+          (hC - hX) * slopeAmp + plungeRipple + wakeWave * 0.26 * sign(dxWake) + rainGrad.x * 0.34,
           0.0,
-          (hC - hZ) * slopeAmp + plungeRipple
+          (hC - hZ) * slopeAmp + plungeRipple - wakeWave * 0.14 + rainGrad.y * 0.34
         );
         vec3 N = normalize(vGeomNormal + rippleOffset);
 
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 R = reflect(-V, N);
 
-        // Physically realistic Schlick Fresnel for dark nocturnal water (F0 = 0.02, restrained grazing brightness)
+        // Physically realistic Schlick Fresnel for dark nocturnal water (turning glass-still mirror-like in the Cosmic Station!)
         float NdotV = max(0.0, dot(N, V));
-        float fresnel = clamp(0.02 + 0.54 * pow(1.0 - NdotV, 4.8), 0.02, 0.56);
+        float fresnel = clamp(0.025 + uCosmosFactor * 0.18 + (0.56 + uCosmosFactor * 0.26) * pow(1.0 - NdotV, 4.4 - uCosmosFactor * 1.4), 0.025, 0.86);
 
-        // Dark, natural midnight river water body (NO neon blue/cyan glow)
+        // Dark, realistic nocturnal water absorption + glacier sapphire clarity + cosmic obsidian stillness
         float opticalDepth = clamp(vDepth, 0.0, 4.0);
-        vec3 absorb = exp(-opticalDepth * vec3(1.45, 0.82, 0.62));
-        vec3 riverbedStone = vec3(0.012, 0.024, 0.032);
+        vec3 absorb = exp(-opticalDepth * vec3(1.42, 0.78, 0.58));
+        float causticPattern = pow(clamp(1.0 - abs(fbmWater(rippleUvB * 1.15) - 0.5) * 3.4, 0.0, 1.0), 2.5);
+        float shallowMask = (1.0 - smoothstep(0.15, 1.45, vDepth)) * detailFade * (1.0 - vCascade);
+        vec3 riverbedStone = vec3(0.014, 0.028, 0.036) + vec3(0.028, 0.052, 0.064) * causticPattern * shallowMask;
         vec3 deepWater = vec3(0.003, 0.008, 0.017);
-        vec3 waterBody = mix(deepWater, riverbedStone, clamp(absorb.g * 0.55, 0.0, 1.0));
+        deepWater = mix(deepWater, vec3(0.008, 0.034, 0.062), uGlacierFactor * 0.85);
+        deepWater = mix(deepWater, vec3(0.002, 0.003, 0.009), uCosmosFactor * 0.90);
+        vec3 waterBody = mix(deepWater, riverbedStone, clamp(absorb.g * 0.58 * (1.0 - uCosmosFactor * 0.72), 0.0, 1.0));
 
-        // Subtle dark current-line depth variation so the flowing stream is visibly alive without shining
-        waterBody += vec3(0.012, 0.022, 0.034) * currentStreak * 0.55;
+        // Subtle dark current-line depth variation so the flowing stream is visibly textured without artificial glow
+        waterBody += vec3(0.014, 0.025, 0.038) * currentStreak * 0.62 * (1.0 - uCosmosFactor * 0.6);
 
-        // Dark nocturnal sky reflection & soft shadowed canyon bank reflection
-        vec3 skyRefl = mix(vec3(0.008, 0.016, 0.032), vec3(0.030, 0.050, 0.088), clamp(R.y * 1.4, 0.0, 1.0));
+        // Nocturnal sky + glacier aurora + golden-rose dawn + Salar-de-Uyuni starry Cosmic Mirror reflections!
+        vec3 nightSkyLow = vec3(0.008, 0.018, 0.034);
+        vec3 nightSkyHigh = vec3(0.028, 0.056, 0.092);
+        vec3 dawnSkyLow = vec3(0.24, 0.13, 0.08);
+        vec3 dawnSkyHigh = vec3(0.10, 0.11, 0.18);
+        vec3 skyRefl = mix(
+          mix(nightSkyLow, dawnSkyLow, uDawnFactor),
+          mix(nightSkyHigh, dawnSkyHigh, uDawnFactor),
+          clamp(R.y * 1.4, 0.0, 1.0)
+        );
+        skyRefl += vec3(0.010, 0.034, 0.032) * (1.0 - uDawnFactor * 0.85 + uGlacierFactor * 0.85) * smoothstep(0.12, 0.45, R.y) * (0.5 + 0.5 * sin(vWorldPos.x * 0.08 + uTime * 0.35));
+
+        if (uCosmosFactor > 0.01) {
+          // Reflected Milky Way nebulae & pinpoint starfield on the obsidian Cosmic Observatory mirror lake!
+          vec3 reflDir = normalize(vec3(R.x, max(0.02, R.y), R.z));
+          vec2 starGrid = floor(reflDir.xz / (reflDir.y + 0.18) * 32.0);
+          vec2 starLocal = fract(reflDir.xz / (reflDir.y + 0.18) * 32.0) - 0.5;
+          float sHash = hash21(starGrid);
+          float starDot = smoothstep(0.958, 0.999, sHash) * exp(-dot(starLocal, starLocal) * 58.0);
+          float sTwinkle = 0.72 + 0.28 * sin(uTime * 2.4 + sHash * 40.0);
+          vec3 starCol = mix(vec3(0.76, 0.88, 1.0), vec3(1.0, 0.86, 0.64), fract(sHash * 17.3));
+
+          vec2 nebUv = reflDir.xz / (reflDir.y + 0.30);
+          float nebCloud = fbmWater(nebUv * 1.45 + vec2(1.4, -0.8));
+          float nebBand = exp(-pow((nebUv.x * 0.65 + nebUv.y * 0.34 + 0.35) * 1.15, 2.0));
+          vec3 nebCol = mix(vec3(0.06, 0.12, 0.26), vec3(0.28, 0.13, 0.20), smoothstep(0.42, 0.78, nebCloud));
+          vec3 cosmicMirror = nebCol * nebBand * (0.72 + 0.95 * nebCloud) + starCol * starDot * sTwinkle * 2.15;
+          skyRefl = mix(skyRefl, vec3(0.012, 0.022, 0.044) + cosmicMirror, uCosmosFactor);
+        }
+
         float bankMask = 1.0 - smoothstep(0.08, 1.5, vDepth);
         vec3 bankShadowRefl = vec3(0.024, 0.014, 0.024) * bankMask;
 
-        // Authentic narrow silver-white "Moon Track" specular glints strictly aligned to the real moon direction
+        // Authentic narrow silver-white "Moon Track" specular glints transitioning to warm golden dawn sheen
         float rDotM = max(0.0, dot(R, MOON_DIR));
-        float moonTrack = pow(rDotM, 95.0) * 0.25;
-        float moonGlint = pow(rDotM, 380.0) * 0.62 * (0.45 + 0.55 * detailFade);
-        vec3 moonCol = vec3(0.56, 0.66, 0.82) * moonTrack + vec3(0.90, 0.93, 0.98) * moonGlint;
+        float moonTrack = pow(rDotM, 88.0) * 0.28 * (1.0 - uCosmosFactor * 0.6);
+        float moonGlint = pow(rDotM, 360.0) * 0.70 * (0.45 + 0.55 * detailFade) * (1.0 - uCosmosFactor * 0.55);
+        vec3 moonCol = mix(vec3(0.56, 0.68, 0.84), vec3(0.95, 0.66, 0.40), uDawnFactor) * moonTrack
+          + mix(vec3(0.92, 0.95, 1.0), vec3(1.0, 0.84, 0.60), uDawnFactor) * moonGlint;
 
-        // Whisper-delicate, natural shoreline foam wisps & current eddies
-        float shoreEdge = smoothstep(0.02, 0.10, vDepth) * (1.0 - smoothstep(0.10, 0.34, vDepth));
-        float shoreFroth = smoothstep(0.46, 0.82, hC) * shoreEdge;
-        vec3 shoreFoamCol = vec3(0.22, 0.30, 0.40) * shoreFroth * 0.38;
+        // Shimmering warm amber water reflections cast by the Chinese Pagodas, Pavilions, Moon Bridges, Paifang Gate & Bow Lantern!
+        float rippleShimmer = 0.55 + 0.45 * sin(vWorldPos.z * 3.8 + uTime * 3.4 + (hC - hX) * 14.0);
+        // 1300u positions: Pagoda 1 (0.066), Pavilion 1 (0.130), Pagoda 2 (0.276), Pavilion 2 (0.556)
+        // Moon Bridge 1 (0.038), Paifang Gate (0.248), Moon Bridge 2 (0.328)
+        float dP1 = abs(vLoopU - 0.066); dP1 = min(dP1, 1.0 - dP1);
+        float dPv1 = abs(vLoopU - 0.130); dPv1 = min(dPv1, 1.0 - dPv1);
+        float dP2 = abs(vLoopU - 0.276); dP2 = min(dP2, 1.0 - dP2);
+        float dPv2 = abs(vLoopU - 0.556); dPv2 = min(dPv2, 1.0 - dPv2);
+        float dBr1 = abs(vLoopU - 0.038); dBr1 = min(dBr1, 1.0 - dBr1);
+        float dGate = abs(vLoopU - 0.248); dGate = min(dGate, 1.0 - dGate);
+        float dBr2 = abs(vLoopU - 0.328); dBr2 = min(dBr2, 1.0 - dBr2);
 
-        vec3 calmCol = mix(waterBody, skyRefl + bankShadowRefl, fresnel) + moonCol + shoreFoamCol;
+        float reflP1 = exp(-(dP1 * dP1) / 0.00014) * exp(-pow((vLateralX - 5.4) / 5.6, 2.0));
+        float reflPv1 = exp(-(dPv1 * dPv1) / 0.00012) * exp(-pow((vLateralX + 5.8) / 5.4, 2.0));
+        float reflP2 = exp(-(dP2 * dP2) / 0.00016) * exp(-pow((vLateralX + 6.6) / 6.4, 2.0));
+        float reflPv2 = exp(-(dPv2 * dPv2) / 0.00013) * exp(-pow((vLateralX - 5.8) / 5.6, 2.0));
+        float reflSpans = (
+          exp(-(dBr1 * dBr1) / 0.00006)
+          + exp(-(dGate * dGate) / 0.00008) * 1.15
+          + exp(-(dBr2 * dBr2) / 0.00006)
+        ) * exp(-pow(vLateralX / 7.2, 2.0)) * 0.78;
+        float templeWaterGlow = clamp(reflP1 + reflPv1 + reflP2 + reflPv2 + reflSpans, 0.0, 1.35) * rippleShimmer * (1.0 - vCascade);
 
-        // --- ORDERED, COHERENT BALLISTIC WATERFALL TORRENT & SILKY PLUNGE POOL BOIL ---
-        // Use worldY along the steep waterfall face so falling water streams flow smoothly downward with ZERO UV stretching!
-        float fallFlowCoord = vWorldPos.y * 0.24 + uTime * 3.8;
-        float cascadeStreamA = fbmWater(vec2(vLateralX * 0.78, fallFlowCoord));
-        float cascadeStreamB = fbmWater(vec2(vLateralX * 1.75 + cascadeStreamA * 0.65, fallFlowCoord * 1.55 + uTime * 1.5));
-        float cascadeFoam = smoothstep(0.30, 0.80, cascadeStreamA * 0.56 + cascadeStreamB * 0.46) * vCascade;
+        // Warm golden lantern pool shimmering on the ripples directly ahead of the rowboat prow!
+        vec2 toBowLantern = vWorldPos.xz - vec2(uBoatPos.x, uBoatPos.z - 2.15);
+        float bowDist2 = dot(toBowLantern, toBowLantern);
+        float bowLanternRefl = exp(-bowDist2 * 0.085) * (0.68 + 0.32 * rippleShimmer) * (1.0 - vCascade * 0.7);
+        vec3 warmLanternWater = vec3(1.0, 0.62, 0.24) * (templeWaterGlow * 0.42 + bowLanternRefl * 0.34);
 
-        // Silky elongated downstream aerated current trails & fine mist foam in the plunge pool (zero blotchy spots)
-        float poolTrail = fbmWater(vec2(vLateralX * 1.35, vWorldPos.z * 0.38 + uTime * 2.8));
-        float poolMicro = fbmWater(vec2(vLateralX * 2.6 + poolTrail * 0.9, vWorldPos.z * 0.95 + uTime * 4.4));
-        float plungeVeins = smoothstep(0.42, 0.84, poolTrail * 0.62 + poolMicro * 0.42);
-        float lipAccelStreaks = smoothstep(0.38, 0.80, fbmWater(vec2(vLateralX * 2.0, vWorldPos.z * 0.38 + uTime * 4.2)));
+        // Subtle silver glint on expanding raindrop rings, lively shoreline/submerged-rock foam & broken boat V-wake froth
+        vec3 rainRingCol = vec3(0.42, 0.54, 0.68) * rainRingGlint * 0.26;
+        float shoreEdge = smoothstep(0.015, 0.12, vDepth) * (1.0 - smoothstep(0.12, 0.42, vDepth));
+        float rockEddyNoise = fbmWater(vec2(vWorldPos.x * 0.65, vWorldPos.z * 0.65 + uTime * 0.95));
+        float rockCollar = smoothstep(0.32, 0.78, rockEddyNoise) * smoothstep(0.02, 0.55, vDepth) * (1.0 - smoothstep(0.55, 1.35, vDepth)) * 0.45;
+        float shoreFroth = (smoothstep(0.40, 0.80, hC) * shoreEdge + rockCollar) * (1.0 - uCosmosFactor * 0.75);
+        vec3 shoreFoamTint = mix(vec3(0.30, 0.40, 0.52), vec3(0.56, 0.44, 0.36), uDawnFactor * 0.65);
+        shoreFoamTint = mix(shoreFoamTint, vec3(0.62, 0.78, 0.94), uGlacierFactor * 0.72);
+        vec3 shoreFoamCol = shoreFoamTint * shoreFroth * 0.56 + vec3(0.46, 0.56, 0.68) * wakeFoam * 0.28;
+
+        vec3 calmCol = mix(waterBody, skyRefl + bankShadowRefl, fresnel) + moonCol + warmLanternWater + rainRingCol + shoreFoamCol;
+
+        // --- ENHANCED MULTI-LAYERED BALLISTIC WATERFALL TORRENT & SILKY PLUNGE POOL BOIL ---
+        // WorldY-mapped braided falling water ribbons + frothy aerated turquoise-silver foam crests
+        float fallFlowFast = vWorldPos.y * 0.26 + uTime * 5.2;
+        float fallFlowFine = vWorldPos.y * 0.72 + uTime * 8.2;
+        float cascadeWarp = fbmWater(vec2(vLateralX * 0.62, fallFlowFast * 0.58));
+        float cascadeBraids = fbmWater(vec2(vLateralX * 1.38 + (cascadeWarp - 0.5) * 1.35, fallFlowFast));
+        float cascadeThreads = fbmWater(vec2(vLateralX * 3.4 + cascadeBraids * 0.95, fallFlowFine));
+        // Silky vertical falling sheen + frothy whitewater ridges
+        float silkyStreaks = smoothstep(0.28, 0.80, fbmWater(vec2(vLateralX * 4.8, vWorldPos.y * 0.16 + uTime * 6.4)));
+        float cascadeMistSheen = smoothstep(0.20, 0.74, cascadeBraids * 0.52 + cascadeThreads * 0.48);
+        float cascadeCrestFoam = smoothstep(0.42, 0.84, cascadeBraids * 0.42 + cascadeThreads * 0.46 + silkyStreaks * 0.28);
+        float cascadeFoam = (cascadeMistSheen * 0.66 + cascadeCrestFoam * 0.62) * vCascade;
+
+        // Silky elongated downstream aerated current trails & foaming boil rings in the plunge pool
+        float poolTrail = fbmWater(vec2(vLateralX * 1.32, vWorldPos.z * 0.36 + uTime * 3.2));
+        float poolMicro = fbmWater(vec2(vLateralX * 2.9 + poolTrail * 0.92, vWorldPos.z * 0.96 + uTime * 5.2));
+        float plungeVeins = smoothstep(0.36, 0.82, poolTrail * 0.58 + poolMicro * 0.48);
+        float lipAccelStreaks = smoothstep(0.32, 0.76, fbmWater(vec2(vLateralX * 2.2, vWorldPos.z * 0.42 + uTime * 5.0)));
 
         float foamBurst = clamp(
-          cascadeFoam * 0.88 +
-          vPlungeFoam * plungeVeins * 0.78 +
-          vLipFoam * lipAccelStreaks * 0.58,
+          cascadeFoam * 0.96 +
+          vPlungeFoam * plungeVeins * 0.88 +
+          vLipFoam * lipAccelStreaks * 0.72,
           0.0,
           1.0
         );
 
-        // Deep aerated glacier-slate waterfall body transitioning seamlessly from dark river into silky moonlit silver whitewater
-        vec3 cascadeBody = mix(vec3(0.026, 0.048, 0.076), vec3(0.11, 0.18, 0.27), cascadeStreamA);
-        vec3 col = mix(calmCol, cascadeBody, vCascade * 0.76);
-        col = mix(col, vec3(0.48, 0.58, 0.70), foamBurst * 0.64);
+        // Deep moonlit glacier-teal core -> luminous aerated cyan-slate -> crisp moonlit silver-white foam crests
+        vec3 cascadeDeep = vec3(0.020, 0.052, 0.084);
+        vec3 cascadeAerated = vec3(0.16, 0.30, 0.42);
+        vec3 cascadeBody = mix(cascadeDeep, cascadeAerated, cascadeMistSheen);
+        vec3 col = mix(calmCol, cascadeBody, vCascade * 0.84);
+        vec3 foamTint = mix(vec3(0.50, 0.64, 0.78), vec3(0.76, 0.86, 0.94), cascadeCrestFoam * vCascade);
+        col = mix(col, foamTint, foamBurst * 0.74);
         col = mix(col, uFogColor, vFog);
 
-        // Smooth lateral edge & far-horizon alpha fade guarantees zero geometric clip edges across wide Sanctuary Lake
+        // Smooth lateral edge, far-horizon fade, and close-lens protection on sheer waterfall face
         float latEdgeFade = 1.0 - smoothstep(20.5, 26.5, abs(vLateralX));
         float farAlphaFade = 1.0 - smoothstep(104.0, 128.0, vViewDist);
-        float depthOpacity = mix(0.74, 0.97, smoothstep(0.04, 1.15, vDepth));
-        float alpha = clamp(shoreAlpha * latEdgeFade * farAlphaFade * max(depthOpacity, max(vCascade * 0.92, foamBurst * 0.95)), 0.0, 0.99);
+        float cascadeNearFade = mix(1.0, smoothstep(2.6, 5.4, vViewDist), vCascade);
+        float depthOpacity = mix(0.46, 0.68, smoothstep(0.05, 1.35, vDepth));
+        float alpha = clamp(shoreAlpha * latEdgeFade * farAlphaFade * cascadeNearFade * max(depthOpacity, max(vCascade * 0.94, foamBurst * 0.96)), 0.0, 0.99);
         if (alpha < 0.015) discard;
         gl_FragColor = vec4(col, alpha);
       }
@@ -1037,6 +1217,7 @@ export function createSideCascadeShaderMaterial(
       uniform float uLayerRole;
       varying vec2 vUv;
       varying float vFog;
+      varying float vViewDist;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
 
@@ -1056,7 +1237,8 @@ export function createSideCascadeShaderMaterial(
         vWorldPos = worldPosition.xyz;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
         vec4 mvPos = viewMatrix * worldPosition;
-        vFog = smoothstep(32.0, 175.0, -mvPos.z);
+        vViewDist = -mvPos.z;
+        vFog = smoothstep(32.0, 175.0, vViewDist);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -1066,6 +1248,7 @@ export function createSideCascadeShaderMaterial(
       uniform float uLayerRole;
       varying vec2 vUv;
       varying float vFog;
+      varying float vViewDist;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
 
@@ -1183,7 +1366,9 @@ export function createSideCascadeShaderMaterial(
           0.0,
           0.94
         );
-        float alpha = sideMask * topFade * bottomFade * rawAlpha * layerOpacity;
+        // Smooth camera proximity fade ensures waterfall mist veils NEVER clip in front of the descending camera lens!
+        float camClear = smoothstep(8.5, 18.0, vViewDist);
+        float alpha = sideMask * topFade * bottomFade * rawAlpha * layerOpacity * camClear;
         if (alpha < 0.02) discard;
         gl_FragColor = vec4(col, alpha);
       }
@@ -1233,6 +1418,7 @@ export function createPetalShaderMaterial(
       varying float vFlip;
       varying float vAlpha;
       varying float vFog;
+      varying float vSnowFactor;
 
       void main() {
         // Gentle forward wind drift along the valley canyon
@@ -1240,13 +1426,18 @@ export function createPetalShaderMaterial(
         float relZ = mod(driftZ - (uCameraZ - (uLoopLength - 18.0)), uLoopLength);
         float worldZ = (uCameraZ - (uLoopLength - 18.0)) + relZ;
         float centerX = getPathCenterX(worldZ);
+        float worldU = getLoopU(worldZ);
+
+        float inAutumn = smoothstep(0.340, 0.368, worldU) * (1.0 - smoothstep(0.422, 0.448, worldU));
+        float inGlacier = smoothstep(0.432, 0.458, worldU) * (1.0 - smoothstep(0.514, 0.538, worldU));
+        float inCosmos = smoothstep(0.585, 0.614, worldU) * (1.0 - smoothstep(0.976, 0.998, worldU));
 
         float t = uTime * (0.75 + aSeed * 0.65) + aSeed * 31.4;
         float spiralX = sin(t) * 2.8 + cos(t * 0.55) * 1.4;
         float worldX = centerX + position.x + spiralX;
         float baseY = max(getWaterSurfaceY(worldZ), getValleyHeight(worldX, worldZ));
 
-        // Gently descending & looping vertical float cycle so petals cascade softly through the air
+        // Gently descending & looping vertical float cycle so petals / autumn leaves / snowflakes cascade softly through the air
         float fallCycle = fract(aSeed - uTime * (0.045 + aSeed * 0.035));
         float worldY = baseY + 1.0 + fallCycle * (9.5 + position.y) + sin(t * 1.6) * 0.55;
 
@@ -1264,14 +1455,22 @@ export function createPetalShaderMaterial(
         gl_Position = clipPos;
 
         float resScale = (uResolution.y / 900.0) * uPixelRatio;
-        gl_PointSize = clamp((aScale * 175.0 * resScale) / max(2.2, viewDist), 3.0, 42.0 * uPixelRatio);
+        float sizeBiomeScale = mix(1.0, 0.58, inGlacier);
+        gl_PointSize = clamp((aScale * sizeBiomeScale * 175.0 * resScale) / max(2.2, viewDist), 2.5, 42.0 * uPixelRatio);
 
         float nearFade = smoothstep(2.4, 6.8, viewDist);
         float farFade = 1.0 - smoothstep(82.0, 126.0, viewDist);
         float cycleFade = smoothstep(0.0, 0.12, fallCycle) * (1.0 - smoothstep(0.88, 1.0, fallCycle));
-        vAlpha = nearFade * farFade * cycleFade;
+        // Clear drifting petals completely in the Cosmic Observatory station so stars & planets shine unobstructed!
+        vAlpha = nearFade * farFade * cycleFade * (1.0 - inCosmos);
         vFog = smoothstep(24.0, 120.0, viewDist);
-        vColor = aColor;
+
+        // Morph petal color seamlessly by biome: Sakura pink -> Autumn Maple crimson-gold -> Glacial icy-white snow!
+        vec3 autumnLeafCol = mix(vec3(0.84, 0.22, 0.12), vec3(0.96, 0.58, 0.16), fract(aSeed * 7.3));
+        vec3 snowCol = vec3(0.88, 0.95, 1.0);
+        vec3 col = mix(aColor, autumnLeafCol, inAutumn * 0.92);
+        vColor = mix(col, snowCol, inGlacier);
+        vSnowFactor = inGlacier;
         vRot = t * 1.35 + aSeed * 6.2831;
         vFlip = 0.36 + 0.64 * abs(cos(t * 1.85 + aSeed * 12.0));
       }
@@ -1283,6 +1482,7 @@ export function createPetalShaderMaterial(
       varying float vFlip;
       varying float vAlpha;
       varying float vFog;
+      varying float vSnowFactor;
 
       void main() {
         if (vAlpha < 0.02) discard;
@@ -1291,20 +1491,22 @@ export function createPetalShaderMaterial(
         float c = cos(vRot);
         float s = sin(vRot);
         vec2 rp = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
-        // 3D tumbling foreshortening
-        rp.y /= max(0.32, vFlip);
+        // 3D tumbling foreshortening (round crystalline snowflake in Glacier vs tumbling petal elsewhere)
+        rp.y /= mix(max(0.32, vFlip), 1.0, vSnowFactor);
 
-        // Organic cupped rose petal silhouette (slightly heart-notched at top, tapered at base)
-        float notch = smoothstep(0.15, 0.72, rp.y) * 0.18 * (1.0 - smoothstep(0.0, 0.42, abs(rp.x)));
-        vec2 q = vec2(rp.x * 1.18, rp.y * 0.92 + notch);
-        float d = length(q + vec2(0.0, -0.06 * q.x * q.x));
-        float mask = 1.0 - smoothstep(0.62, 0.84, d);
+        // Organic cupped rose/sakura petal vs soft round snow crystal
+        float notch = smoothstep(0.15, 0.72, rp.y) * 0.18 * (1.0 - smoothstep(0.0, 0.42, abs(rp.x))) * (1.0 - vSnowFactor);
+        vec2 q = vec2(rp.x * mix(1.18, 1.0, vSnowFactor), rp.y * mix(0.92, 1.0, vSnowFactor) + notch);
+        float d = length(q + vec2(0.0, -0.06 * q.x * q.x * (1.0 - vSnowFactor)));
+        float petalMask = 1.0 - smoothstep(0.62, 0.84, d);
+        float snowMask = exp(-d * d * 3.8);
+        float mask = mix(petalMask, snowMask, vSnowFactor);
         if (mask < 0.02) discard;
 
         // Velvety petal gradient + cool silver moonlight rim edge
         float shade = smoothstep(-0.7, 0.75, rp.y);
         float rim = smoothstep(0.45, 0.76, d);
-        vec3 col = vColor * mix(0.62, 1.18, shade) + vec3(0.45, 0.55, 0.75) * rim * 0.24;
+        vec3 col = vColor * mix(mix(0.62, 1.18, shade), 1.05, vSnowFactor) + vec3(0.45, 0.55, 0.75) * rim * 0.24;
         col = mix(col, uFogColor, vFog * 0.82);
 
         gl_FragColor = vec4(col, mask * vAlpha * 0.92);
@@ -1497,5 +1699,254 @@ export function createSplashShaderMaterial(
     depthWrite: false,
   });
 }
+
+/**
+ * Falling moonlit nocturnal drizzle streaks wrapping continuously inside a 3D volume around the camera,
+ * synchronized smoothly with uRainIntensity so rain streaks and expanding river raindrop ripples match.
+ */
+export function createRainShaderMaterial(
+  fogColor: THREE.Color
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uCameraPos: { value: new THREE.Vector3() },
+      uRainIntensity: { value: 0.45 },
+      uResolution: { value: new THREE.Vector2(1440, 900) },
+      uPixelRatio: { value: 1 },
+      uFogColor: { value: fogColor.clone() },
+    },
+    vertexShader: `
+      attribute float aSpeed;
+      attribute float aSeed;
+
+      uniform float uTime;
+      uniform vec3 uCameraPos;
+      uniform float uRainIntensity;
+      uniform vec2 uResolution;
+      uniform float uPixelRatio;
+
+      varying float vAlpha;
+      varying float vFog;
+      varying float vSeed;
+
+      void main() {
+        // Local wrapping volume centered slightly ahead of camera (54w x 28h x 68d)
+        vec3 boxSize = vec3(54.0, 28.0, 68.0);
+        vec3 anchor = uCameraPos + vec3(0.0, 2.0, -26.0);
+
+        // Gravity fall + gentle diagonal moonlit valley breeze
+        float fallSpeed = 23.0 + aSpeed * 11.0;
+        vec3 rawPos = position;
+        rawPos.y -= uTime * fallSpeed;
+        rawPos.x -= uTime * (1.6 + aSeed * 0.7);
+        rawPos.z += uTime * 0.5;
+
+        vec3 rel = mod(rawPos - anchor, boxSize) - boxSize * 0.5;
+        vec3 worldPos = anchor + rel;
+
+        vec4 mvPos = modelViewMatrix * vec4(worldPos, 1.0);
+        float viewDist = -mvPos.z;
+        gl_Position = projectionMatrix * mvPos;
+
+        float nearFade = smoothstep(3.2, 9.5, viewDist);
+        float farFade = 1.0 - smoothstep(36.0, 60.0, viewDist);
+        // Smoothly thin active drop count with rain intensity
+        float dropGate = smoothstep(aSeed * 0.78, aSeed * 0.78 + 0.22, uRainIntensity);
+        vAlpha = nearFade * farFade * dropGate * (0.35 + uRainIntensity * 0.65);
+        vFog = smoothstep(14.0, 56.0, viewDist);
+        vSeed = aSeed;
+
+        float resScale = (uResolution.y / 900.0) * uPixelRatio;
+        float sizePx = ((320.0 + aSpeed * 130.0) * resScale) / max(3.5, viewDist);
+        gl_PointSize = clamp(sizePx, 4.0 * uPixelRatio, 38.0 * uPixelRatio);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uFogColor;
+      varying float vAlpha;
+      varying float vFog;
+      varying float vSeed;
+
+      void main() {
+        if (vAlpha < 0.015) discard;
+        vec2 p = (gl_PointCoord - 0.5) * 2.0;
+        // Slight natural wind tilt matching vertex velocity (~4 deg)
+        float angle = -0.075;
+        float cs = cos(angle);
+        float sn = sin(angle);
+        vec2 rp = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+
+        // Razor-fine translucent silver rain streak with feathery top/bottom taper
+        float widthMask = exp(-rp.x * rp.x * 195.0);
+        float lenMask = max(0.0, 1.0 - rp.y * rp.y);
+        float streak = widthMask * pow(lenMask, 1.35);
+        if (streak < 0.02) discard;
+
+        // Bright lower droplet bead + subtle cool silver trail
+        float headGlow = exp(-pow((rp.y - 0.42) * 3.8, 2.0)) * 0.35;
+        vec3 col = mix(vec3(0.48, 0.64, 0.84), vec3(0.76, 0.86, 0.96), headGlow + vSeed * 0.25);
+        col = mix(col, uFogColor, vFog * 0.65);
+
+        float alpha = streak * vAlpha * (0.28 + headGlow * 0.24);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+}
+
+/**
+ * Ethereal translucent lunar rainbow (moonbow) shader hovering softly inside
+ * the mist at the base of both waterfalls — pearlescent moonlit inner band
+ * with delicate spectral violet-cyan-emerald-gold-rose dispersion.
+ */
+export function createMoonbowShaderMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.42 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        // Semicircular arch in UV space (center at bottom-middle)
+        vec2 p = vec2((vUv.x - 0.5) * 2.0, vUv.y);
+        float r = length(p);
+        // Arch band spans radius 0.62..0.96 with smooth feathered Gaussian envelope
+        float bandT = (r - 0.62) / 0.34;
+        if (bandT <= 0.0 || bandT >= 1.0) discard;
+
+        // Smooth angular fade so both ends dissolve invisibly into the mist (zero sharp corners!)
+        float archAngle = atan(max(0.0, p.y), p.x); // 0..PI
+        float angleFade = pow(clamp(sin(archAngle), 0.0, 1.0), 1.85);
+        float archEnv = pow(sin(bandT * 3.14159265), 2.15);
+        float baseFade = smoothstep(0.14, 0.52, p.y);
+        float shimmer = 0.86 + 0.14 * sin(uTime * 0.75 + p.x * 3.5);
+
+        // Authentic moonbow: silvery-white inner core + subtle spectral dispersion bands
+        vec3 violet = vec3(0.46, 0.36, 0.78);
+        vec3 cyan = vec3(0.32, 0.74, 0.88);
+        vec3 emerald = vec3(0.42, 0.82, 0.62);
+        vec3 gold = vec3(0.88, 0.76, 0.46);
+        vec3 rose = vec3(0.82, 0.46, 0.52);
+
+        vec3 spec = mix(violet, cyan, smoothstep(0.08, 0.32, bandT));
+        spec = mix(spec, emerald, smoothstep(0.30, 0.54, bandT));
+        spec = mix(spec, gold, smoothstep(0.52, 0.74, bandT));
+        spec = mix(spec, rose, smoothstep(0.72, 0.92, bandT));
+
+        // Lunar rainbows appear subtly pearlescent-desaturated to the human night-adapted eye
+        vec3 pearl = vec3(0.76, 0.85, 0.96);
+        vec3 col = mix(pearl, spec, 0.52);
+
+        float alpha = archEnv * angleFade * baseFade * shimmer * uOpacity;
+        if (alpha < 0.008) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+}
+
+/**
+ * Delicate translucent rising temple incense smoke ribbon shader (1 draw call per censer).
+ */
+export function createIncenseSmokeMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 pos = position;
+        float h = uv.y;
+        pos.x += sin(h * 5.2 - uTime * 1.45) * (0.08 + h * 0.36);
+        pos.z += cos(h * 4.1 - uTime * 1.15) * (0.06 + h * 0.28);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float x = (vUv.x - 0.5) * 2.0;
+        float y = vUv.y;
+        float wispCenter = sin(y * 7.0 - uTime * 1.8) * 0.26 * y;
+        float width = mix(0.14, 0.72, y);
+        float core = exp(-pow((x - wispCenter) / width, 2.0) * 3.8);
+        float curl = 0.65 + 0.35 * sin(y * 14.0 - uTime * 2.6 + x * 4.0);
+        float fadeIn = smoothstep(0.0, 0.14, y);
+        float fadeOut = 1.0 - smoothstep(0.45, 1.0, y);
+        float alpha = core * curl * fadeIn * fadeOut * 0.34;
+        if (alpha < 0.01) discard;
+        vec3 col = mix(vec3(0.84, 0.78, 0.72), vec3(0.62, 0.70, 0.80), y);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+/**
+ * Expanding concentric water ripple & delicate froth ring triggered each time an oar blade dips into the river.
+ */
+export function createOarSplashMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uPhase: { value: 0 },
+      uIntensity: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uPhase;
+      uniform float uIntensity;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        if (r > 1.0 || uIntensity < 0.01) discard;
+        float ring1 = exp(-pow((r - (0.18 + uPhase * 0.68)) * 12.0, 2.0));
+        float ring2 = exp(-pow((r - (0.08 + uPhase * 0.44)) * 14.0, 2.0)) * 0.65;
+        float splashCore = exp(-r * r * 14.0) * (1.0 - uPhase) * 0.55;
+        float edgeFade = 1.0 - smoothstep(0.72, 1.0, r);
+        float alpha = (ring1 + ring2 + splashCore) * edgeFade * uIntensity * 0.44;
+        if (alpha < 0.01) discard;
+        vec3 col = vec3(0.64, 0.76, 0.88);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
 
 

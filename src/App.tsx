@@ -1,50 +1,87 @@
 import { useEffect, useRef, useState } from 'react';
 import { ValleyEngine } from './valley/ValleyEngine';
-import { getHeroChapterState } from './valley/math';
-import { SheetSection, StudioSheet } from './components/StudioSheet';
+import { VALLEY_LOOP_LENGTH, getHeroChapterState } from './valley/math';
 
 interface HeroChapter {
   headline: string;
   captionLine1: string;
   captionLine2: string;
-  ctaLabel: string;
-  targetSheet: SheetSection;
 }
 
 const HERO_CHAPTERS: HeroChapter[] = [
   {
-    headline: 'Grown, not built.',
-    captionLine1: 'Rooted in nature.',
-    captionLine2: 'Built for what’s next.',
-    ctaLabel: 'See our work',
-    targetSheet: 'work',
+    headline: 'Sigue adelante.',
+    captionLine1: 'Incluso en la noche más calma,',
+    captionLine2: 'tu luz abre camino.',
   },
   {
-    headline: 'Shaped by light.',
-    captionLine1: 'Quiet digital worlds.',
-    captionLine2: 'Designed to breathe.',
-    ctaLabel: 'Explore our work',
-    targetSheet: 'work',
+    headline: 'Confía en el salto.',
+    captionLine1: 'Cuando el río cae con fuerza,',
+    captionLine2: 'aprende a abrazar el vértigo.',
   },
   {
-    headline: 'Made to endure.',
-    captionLine1: 'Living brand systems.',
-    captionLine2: 'Crafted with care.',
-    ctaLabel: 'About Fernhollow',
-    targetSheet: 'about',
+    headline: 'Atraviesa la caída.',
+    captionLine1: 'Después de cada abismo profundo,',
+    captionLine2: 'el agua vuelve a encontrar paz.',
   },
   {
-    headline: 'Wander further.',
-    captionLine1: 'Every seed begins',
-    captionLine2: 'with a conversation.',
-    ctaLabel: 'Start a conversation',
-    targetSheet: 'contact',
+    headline: 'Rompe tus miedos.',
+    captionLine1: 'Ninguna caída es demasiado honda',
+    captionLine2: 'si sabes fluir con el impulso.',
+  },
+  {
+    headline: 'Respira y crea.',
+    captionLine1: 'En la quietud del lago sereno,',
+    captionLine2: 'nace tu verdadera claridad.',
+  },
+  {
+    headline: 'Abraza cada cambio.',
+    captionLine1: 'Como las hojas del otoño,',
+    captionLine2: 'soltar también te hace florecer.',
+  },
+  {
+    headline: 'Resiste en el frío.',
+    captionLine1: 'Bajo el hielo más silencioso,',
+    captionLine2: 'la corriente nunca deja de fluir.',
+  },
+  {
+    headline: 'Sube hacia el alba.',
+    captionLine1: 'Cada cuesta te regala la altura',
+    captionLine2: 'que merece tu horizonte.',
+  },
+  {
+    headline: 'Traza tu propia órbita.',
+    captionLine1: 'Como cada planeta en su curso,',
+    captionLine2: 'tu constancia sostiene mundos enteros.',
+  },
+  {
+    headline: 'Brilla como las estrellas.',
+    captionLine1: 'Incluso a millones de años luz,',
+    captionLine2: 'una luz firme jamás se apaga.',
+  },
+  {
+    headline: 'Renace en la nebulosa.',
+    captionLine1: 'Del polvo más intenso del cielo',
+    captionLine2: 'nacen los astros más brillantes.',
+  },
+  {
+    headline: 'Enciende tu instante.',
+    captionLine1: 'Como un meteoro al cruzar la noche,',
+    captionLine2: 'haz que tu paso deje huella.',
+  },
+  {
+    headline: 'Expándete sin límites.',
+    captionLine1: 'Llevas dentro la misma energía',
+    captionLine2: 'que hace girar a las galaxias.',
   },
 ];
+
+const BIOME_CHAPTER_SEGMENT = VALLEY_LOOP_LENGTH / HERO_CHAPTERS.length;
 
 export default function App() {
   const valleyRootRef = useRef<HTMLDivElement | null>(null);
   const vignetteRef = useRef<HTMLDivElement | null>(null);
+  const sprayRef = useRef<HTMLDivElement | null>(null);
   const heroCopyRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ValleyEngine | null>(null);
   const introShownRef = useRef(false);
@@ -53,7 +90,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [uiVisible, setUiVisible] = useState(false);
   const [soundPlaying, setSoundPlaying] = useState(false);
-  const [activeSheet, setActiveSheet] = useState<SheetSection | null>(null);
+  const [cleanView, setCleanView] = useState(false);
   const [chapterIndex, setChapterIndex] = useState(0);
 
   useEffect(() => {
@@ -72,6 +109,7 @@ export default function App() {
 
     const engine = new ValleyEngine(rootEl, {
       vignetteEl: vignetteRef.current,
+      sprayEl: sprayRef.current,
       skipIntro,
       initialProgress,
       onLoaded: () => {
@@ -86,7 +124,8 @@ export default function App() {
       onProgress: (progress: number) => {
         const chapterState = getHeroChapterState(
           progress,
-          HERO_CHAPTERS.length
+          HERO_CHAPTERS.length,
+          BIOME_CHAPTER_SEGMENT
         );
 
         if (chapterState.index !== chapterIndexRef.current) {
@@ -114,16 +153,27 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    if (activeSheet) {
-      engine.setScrollLocked(true);
-      engine.startHoverTransition();
-    } else {
-      engine.setScrollLocked(false);
-      engine.stopHoverTransition();
-    }
-  }, [activeSheet]);
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'h') {
+        setCleanView((prev) => !prev);
+      } else if (key === 'm') {
+        const engine = engineRef.current;
+        if (engine && engine.audioStore.isInitialized) {
+          const muted = engine.audioStore.toggleMute();
+          setSoundPlaying(!muted);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const handleToggleSound = () => {
     const engine = engineRef.current;
@@ -132,18 +182,6 @@ export default function App() {
     if (!store.isInitialized) return;
     const muted = store.toggleMute();
     setSoundPlaying(!muted);
-  };
-
-  const handleGoPointerEnter = () => {
-    if (!activeSheet) {
-      engineRef.current?.startHoverTransition();
-    }
-  };
-
-  const handleGoPointerLeave = () => {
-    if (!activeSheet) {
-      engineRef.current?.stopHoverTransition();
-    }
   };
 
   const activeChapter = HERO_CHAPTERS[chapterIndex] ?? HERO_CHAPTERS[0];
@@ -167,76 +205,64 @@ export default function App() {
         style={{ opacity: 0.56 }}
       />
 
-      <div className={`ui${uiVisible ? ' on' : ''}`} id="ui">
-        <header className="fernhollow-header">
-          <a
-            className="logo"
-            href="#top"
-            aria-label="Fernhollow"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveSheet(null);
-            }}
-          >
-            Fernhollow
-          </a>
-          <nav className="fernhollow-nav" aria-label="Main">
-            <button type="button" onClick={() => setActiveSheet('work')}>
-              Work
-            </button>
-            <button type="button" onClick={() => setActiveSheet('about')}>
-              About
-            </button>
-            <button type="button" onClick={() => setActiveSheet('journal')}>
-              Journal
-            </button>
-            <button
-              type="button"
-              className="pill"
-              onClick={() => setActiveSheet('contact')}
-            >
-              Let’s talk
-            </button>
-          </nav>
-        </header>
+      <div
+        ref={sprayRef}
+        className="waterfall-spray"
+        aria-hidden="true"
+        style={{ opacity: 0 }}
+      />
 
+      <div className={`ui${uiVisible ? ' on' : ''}`} id="ui">
         <main>
-          <section className={`hero${activeSheet ? ' dimmed' : ''}`}>
+          <section
+            className={`hero${cleanView ? ' dimmed' : ''}`}
+            aria-hidden={cleanView}
+          >
             <div className="hero-copy" ref={heroCopyRef} aria-live="polite">
               <h1>{activeChapter.headline}</h1>
               <p className="cap">
-                {activeChapter.captionLine1}
+                {activeChapter.captionLine1}{' '}
                 <br />
                 {activeChapter.captionLine2}
               </p>
             </div>
-            <button
-              type="button"
-              className="go"
-              id="go"
-              aria-label={activeChapter.ctaLabel}
-              onPointerEnter={handleGoPointerEnter}
-              onPointerLeave={handleGoPointerLeave}
-              onClick={() => setActiveSheet(activeChapter.targetSheet)}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 12h16M14 6l6 6-6 6" />
-              </svg>
-            </button>
           </section>
         </main>
 
         <div className="corner">
           <span className="chapter-counter">{formattedChapter}</span>
           <i aria-hidden="true" />
-          <span>Scroll to wander</span>
+          <span>Desliza para avanzar</span>
           <i aria-hidden="true" />
+          <button
+            type="button"
+            className="view-toggle"
+            aria-pressed={cleanView}
+            aria-label={cleanView ? 'Mostrar frases' : 'Ocultar frases'}
+            title={cleanView ? 'Mostrar frases (H)' : 'Modo paisaje puro (H)'}
+            onClick={() => setCleanView((prev) => !prev)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {cleanView ? (
+                <>
+                  <path d="M3 12s3.8-6 9-6 9 6 9 6-3.8 6-9 6-9-6-9-6Z" />
+                  <path d="M4 4l16 16" />
+                </>
+              ) : (
+                <>
+                  <path d="M3 12s3.8-6 9-6 9 6 9 6-3.8 6-9 6-9-6-9-6Z" />
+                  <circle cx="12" cy="12" r="2.6" />
+                </>
+              )}
+            </svg>
+          </button>
           <button
             type="button"
             className="sound"
             id="sound"
             aria-pressed={soundPlaying}
-            aria-label="Ambient sound"
+            aria-label={soundPlaying ? 'Silenciar música y sonido' : 'Activar música y sonido ambiental'}
+            title={soundPlaying ? 'Silenciar música y ambiente (M)' : 'Activar canción y sonido ambiental (M)'}
             onClick={handleToggleSound}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -250,14 +276,6 @@ export default function App() {
           </button>
         </div>
       </div>
-
-      {activeSheet && (
-        <StudioSheet
-          section={activeSheet}
-          onClose={() => setActiveSheet(null)}
-          onSwitchSection={(next) => setActiveSheet(next)}
-        />
-      )}
 
       <div
         className={`loader${loaded ? ' gone' : ''}`}
