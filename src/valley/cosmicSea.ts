@@ -592,28 +592,29 @@ function createArticulatedBioMarineMaterial(
         float spec = pow(max(0.0, dot(N, H)), 54.0);
 
         float hAbove = vWorldPos.y - uWaterY;
-        float submergedMask = 1.0 - smoothstep(-0.10, 0.10, hAbove);
+        // Strictly underwater: clip any fragment near or above the water surface (zero surface breakout!)
+        if (hAbove > -0.015) discard;
+        float underSurfaceFade = 1.0 - smoothstep(-0.26, -0.02, hAbove);
         float depthMeters = max(0.0, -hAbove);
-        float beerLambertTrans = exp(-depthMeters * 0.58);
-        float depthFade = smoothstep(-3.8, -0.08, hAbove);
-        float waterSurfaceRing = exp(-pow(hAbove * 7.8, 2.0)) * smoothstep(-0.32, 0.32, hAbove);
+        float beerLambertTrans = exp(-depthMeters * 0.78);
+        float depthFade = smoothstep(-3.8, -0.18, hAbove) * underSurfaceFade;
 
         if (uTypeId > 2.5) {
-          // 3D Translucent Pulsing Jellyfish
-          float pulseWave = 0.78 + 0.22 * sin(uTime * 2.6 + uPhase - vLocalPos.y * 3.5);
+          // 3D Translucent Sub-Surface Jellyfish (subtle, restrained bioluminescence)
+          float pulseWave = 0.82 + 0.18 * sin(uTime * 2.4 + uPhase - vLocalPos.y * 3.5);
           float radialBands = 0.5 + 0.5 * sin(atan(vLocalPos.x, vLocalPos.z) * 8.0);
-          vec3 jellyCol = mix(uBioColA, uBioColB, clamp(fresnel * 0.8 + radialBands * 0.25, 0.0, 1.0));
-          float alpha = clamp((0.26 + fresnel * 0.68) * pulseWave * depthFade * uOpacity, 0.0, 0.92);
-          gl_FragColor = vec4(jellyCol * (1.22 + fresnel * 0.82) * alpha, alpha);
+          vec3 jellyCol = mix(uBioColA, uBioColB, clamp(fresnel * 0.75 + radialBands * 0.25, 0.0, 1.0));
+          float alpha = clamp((0.18 + fresnel * 0.42) * pulseWave * depthFade * uOpacity, 0.0, 0.58);
+          gl_FragColor = vec4(jellyCol * (0.52 + fresnel * 0.36) * alpha, alpha);
           return;
         }
 
         if (uTypeId > 1.5) {
-          // Gossamer veined fish fin membrane (from wildlife.ts Koi fins!)
+          // Gossamer veined fish fin membrane (submerged, subtle glow)
           vec4 finSample = texture2D(uSkinMap, vUv);
-          float finAlpha = finSample.a * clamp(mix(depthFade * 0.92, 0.96, 1.0 - submergedMask) * uOpacity, 0.0, 0.95);
+          float finAlpha = finSample.a * clamp(depthFade * 0.68 * uOpacity, 0.0, 0.68);
           if (finAlpha < 0.01) discard;
-          vec3 finCol = mix(finSample.rgb, uBioColA, 0.42) * (0.85 + 0.45 * wrapDiff) + uBioColB * fresnel * 0.42;
+          vec3 finCol = mix(finSample.rgb, uBioColA, 0.35) * (0.42 + 0.26 * wrapDiff) + uBioColB * fresnel * 0.22;
           gl_FragColor = vec4(finCol, finAlpha);
           return;
         }
@@ -629,45 +630,38 @@ function createArticulatedBioMarineMaterial(
 
         // Modulate anatomical countershaded skin with authentic photographic pore/scale micro-detail
         vec3 skinTex = mix(
-          baseSkin * (0.72 + photoLuma * 0.62),
-          photoSample * 0.95,
+          baseSkin * (0.72 + photoLuma * 0.58),
+          photoSample * 0.90,
           uTypeId < 0.5 ? 0.34 : 0.28
         );
         float skinLuma = dot(skinTex, vec3(0.299, 0.587, 0.114));
 
-        // Animated underwater caustic refraction ripples across 3D body
-        float c1 = sin(vWorldPos.x * 1.55 + vWorldPos.z * 1.25 + uTime * 2.2);
-        float c2 = cos(vWorldPos.x * 2.25 - vWorldPos.z * 1.75 - uTime * 1.8);
-        float caustics = smoothstep(0.20, 0.96, 0.5 + 0.5 * (c1 * c2));
+        // Subtle underwater caustic refraction ripples across submerged 3D body
+        float c1 = sin(vWorldPos.x * 1.55 + vWorldPos.z * 1.25 + uTime * 2.0);
+        float c2 = cos(vWorldPos.x * 2.25 - vWorldPos.z * 1.75 - uTime * 1.6);
+        float caustics = smoothstep(0.24, 0.96, 0.5 + 0.5 * (c1 * c2));
 
         // Ventral mask: 1.0 on belly/pleats (vUv.y near 0 or 1), 0.0 on dark dorsal ridge (vUv.y near 0.5)
         float ventralMask = smoothstep(0.18, 0.46, abs(vUv.y - 0.5));
-        float pulse = 0.88 + 0.12 * sin(uTime * 2.2 + uPhase - vUv.x * 4.5);
+        float pulse = 0.90 + 0.10 * sin(uTime * 2.0 + uPhase - vUv.x * 4.5);
 
-        // Realistic physical lighting: dark wet slate dorsal hide vs luminous bioluminescent ventral pleats & rim
-        vec3 ambientCol = mix(vec3(0.26, 0.42, 0.58), vec3(0.14, 0.32, 0.48), submergedMask);
-        vec3 litSkin = skinTex * (ambientCol + vec3(0.82, 0.94, 1.0) * wrapDiff);
+        // Restrained sub-surface lighting so underwater fauna never steals protagonism from the planets & constellations
+        vec3 ambientCol = vec3(0.10, 0.22, 0.34);
+        vec3 litSkin = skinTex * (ambientCol + vec3(0.38, 0.52, 0.66) * wrapDiff);
 
-        // Bioluminescence concentrated on ventral throat grooves, pectoral edges, caustics, and grazing Fresnel rim
-        float bioPattern = ventralMask * 0.52 + skinLuma * 0.38 + caustics * (0.18 + 0.22 * submergedMask);
+        // Soft, natural sub-aquatic bioluminescence (well below bloom threshold)
+        float bioPattern = ventralMask * 0.44 + skinLuma * 0.30 + caustics * 0.24;
         vec3 bioCol = mix(uBioColA, uBioColB, clamp(fresnel * 0.65 + ventralMask * 0.35, 0.0, 1.0));
-        vec3 bioEmission = bioCol * (fresnel * 0.58 + bioPattern * 0.52) * pulse * 0.72;
+        vec3 bioEmission = bioCol * (fresnel * 0.32 + bioPattern * 0.28) * pulse * 0.38;
 
-        // Sharp wet specular sheen on glistening whale hide emerging into moonlight/starlight above uWaterY
-        vec3 wetSpec = vec3(0.82, 0.98, 1.0) * spec * (0.32 + (1.0 - submergedMask) * 0.88);
+        vec3 subSurfaceSpec = vec3(0.45, 0.72, 0.86) * spec * 0.18 * beerLambertTrans;
 
-        // Frothy bioluminescent water-surface collar where the 3D body pierces uWaterY
-        vec3 waterlineFoam = vec3(0.68, 0.99, 1.0) * waterSurfaceRing * 0.92;
+        vec3 submergedCol = (litSkin * beerLambertTrans + bioEmission * (0.65 + 0.35 * beerLambertTrans) + subSurfaceSpec)
+          * vec3(0.56, 0.86, 0.96) + vec3(0.008, 0.048, 0.092) * (1.0 - beerLambertTrans);
 
-        vec3 aboveWaterCol = litSkin + bioEmission + wetSpec + waterlineFoam;
-        vec3 submergedCol = (litSkin * beerLambertTrans + bioEmission * (0.75 + 0.25 * beerLambertTrans))
-          * vec3(0.62, 0.94, 1.0) + vec3(0.015, 0.11, 0.19) * (1.0 - beerLambertTrans);
-
-        vec3 finalCol = mix(aboveWaterCol, submergedCol, submergedMask * 0.72) + waterlineFoam * 0.45;
-
-        float visAlpha = clamp(mix(depthFade * 0.94, 1.0, 1.0 - submergedMask) * uOpacity, 0.0, 0.99);
+        float visAlpha = clamp(depthFade * 0.82 * uOpacity, 0.0, 0.84);
         if (visAlpha < 0.008) discard;
-        gl_FragColor = vec4(finalCol, visAlpha);
+        gl_FragColor = vec4(submergedCol, visAlpha);
       }
     `,
   });
@@ -1437,16 +1431,16 @@ function createUnderwaterPlanktonField(): {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         if (d > 1.0) discard;
         float glow = exp(-d * d * 4.5);
-        vec3 col = mix(vec3(0.14, 0.94, 0.92), vec3(0.36, 0.72, 1.0), smoothstep(0.35, 0.88, vHue));
+        vec3 col = mix(vec3(0.10, 0.58, 0.62), vec3(0.22, 0.46, 0.72), smoothstep(0.35, 0.88, vHue));
         float a = glow * vTwinkle * uOpacity;
-        gl_FragColor = vec4(col * a * 1.35, a);
+        gl_FragColor = vec4(col * a * 0.75, a);
       }
     `,
   });
 
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
-  points.renderOrder = 0;
+  points.renderOrder = -4;
   return { points, material, geometry };
 }
 
@@ -1487,51 +1481,51 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
   disposables.push(glowPoolGeo);
 
   // ============================================================================
-  // 1. 3 SEAMLESS ANATOMICALLY LOFTED 3D BIOLUMINESCENT HUMPBACK WHALES
+  // 1. 3 SEAMLESS ANATOMICALLY LOFTED 3D BIOLUMINESCENT HUMPBACK WHALES (100% SUBMERGED)
   // ============================================================================
   const whales: HumpbackWhaleRig[] = [];
   const whaleSpecs = [
     {
-      baseDz: 17,
-      baseCenterX: -3.2,
-      radiusX: 5.4,
-      radiusZ: 3.8,
-      orbitSpeed: 0.28,
-      swimSpeedZ: 1.55,
+      baseDz: 18,
+      baseCenterX: -2.8,
+      radiusX: 4.2,
+      radiusZ: 3.4,
+      orbitSpeed: 0.24,
+      swimSpeedZ: 1.45,
       phase: 0.4,
-      scale: 1.98,
-      canBreach: true,
-      breachPeriod: 5.8,
+      scale: 1.65,
+      canBreach: false,
+      breachPeriod: 12.0,
       breachOffset: 0.9,
       breachDuration: 3.3,
-      breachHeight: 3.6,
+      breachHeight: 0.0,
       rollDir: 1,
     },
     {
-      baseDz: 26,
-      baseCenterX: 4.4,
-      radiusX: 5.8,
-      radiusZ: 4.2,
-      orbitSpeed: 0.25,
-      swimSpeedZ: -1.45,
+      baseDz: 28,
+      baseCenterX: 3.4,
+      radiusX: 4.5,
+      radiusZ: 3.8,
+      orbitSpeed: 0.22,
+      swimSpeedZ: -1.35,
       phase: 2.7,
-      scale: 1.88,
-      canBreach: true,
-      breachPeriod: 6.4,
+      scale: 1.58,
+      canBreach: false,
+      breachPeriod: 12.0,
       breachOffset: 3.7,
       breachDuration: 3.4,
-      breachHeight: 3.4,
+      breachHeight: 0.0,
       rollDir: -1,
     },
     {
-      baseDz: 20,
-      baseCenterX: 0.6,
-      radiusX: 5.2,
-      radiusZ: 3.5,
-      orbitSpeed: 0.31,
-      swimSpeedZ: 1.35,
+      baseDz: 22,
+      baseCenterX: 0.4,
+      radiusX: 4.0,
+      radiusZ: 3.2,
+      orbitSpeed: 0.27,
+      swimSpeedZ: 1.25,
       phase: 4.5,
-      scale: 1.72,
+      scale: 1.48,
       canBreach: false,
       breachPeriod: 12.0,
       breachOffset: 0.0,
@@ -1549,13 +1543,17 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
       disposables
     );
     built.root.scale.setScalar(ws.scale);
-    built.root.renderOrder = 2;
+    // renderOrder = -4 so the semi-transparent lake surface (renderOrder = -3) renders OVER the submerged whales!
+    built.root.renderOrder = -4;
+    built.root.traverse((child) => {
+      child.renderOrder = -4;
+    });
     group.add(built.root);
 
     const glowPoolMat = createWaterGlowPoolMaterial();
     const glowPoolMesh = new THREE.Mesh(glowPoolGeo, glowPoolMat);
-    glowPoolMesh.scale.set(13.0 * ws.scale, 1, 16.0 * ws.scale);
-    glowPoolMesh.renderOrder = 1;
+    glowPoolMesh.scale.set(11.0 * ws.scale, 1, 13.5 * ws.scale);
+    glowPoolMesh.renderOrder = -4;
     group.add(glowPoolMesh);
     disposables.push(glowPoolMat);
 
@@ -1582,21 +1580,21 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
   }
 
   // ============================================================================
-  // 2. 10 ANATOMICALLY LOFTED KOI-RIGGED 3D BIOLUMINESCENT DORADO & FLYING FISH
+  // 2. 10 ANATOMICALLY LOFTED KOI-RIGGED 3D BIOLUMINESCENT DORADO & FLYING FISH (100% SUBMERGED)
   // ============================================================================
   const sharedFishGeos = buildSharedBiolumFishGeos(disposables);
   const biolumFishes: BiolumFishRig[] = [];
   const fishSpecs = [
-    { baseDz: 14, schoolCenterX: -3.6, radiusX: 3.0, radiusZ: 2.2, swimSpeed: 0.82, driftSpeedZ: 1.9, phase: 0.2, depthY: -0.20, isFlyingFish: false, scale: 2.15, leapPeriod: 5.4, leapOffset: 0.8 },
-    { baseDz: 17, schoolCenterX: -4.2, radiusX: 3.4, radiusZ: 2.5, swimSpeed: 0.78, driftSpeedZ: 1.9, phase: 0.9, depthY: -0.24, isFlyingFish: false, scale: 2.02, leapPeriod: 6.0, leapOffset: 3.1 },
-    { baseDz: 20, schoolCenterX: -3.0, radiusX: 2.8, radiusZ: 2.1, swimSpeed: 0.85, driftSpeedZ: 1.8, phase: 1.7, depthY: -0.21, isFlyingFish: true, scale: 1.96, leapPeriod: 4.6, leapOffset: 1.9 },
-    { baseDz: 16, schoolCenterX: 3.8, radiusX: 3.2, radiusZ: 2.4, swimSpeed: 0.80, driftSpeedZ: -1.8, phase: 2.3, depthY: -0.20, isFlyingFish: false, scale: 2.18, leapPeriod: 5.2, leapOffset: 2.4 },
-    { baseDz: 19, schoolCenterX: 4.5, radiusX: 3.5, radiusZ: 2.6, swimSpeed: 0.76, driftSpeedZ: -1.8, phase: 3.1, depthY: -0.23, isFlyingFish: true, scale: 1.98, leapPeriod: 4.4, leapOffset: 0.4 },
-    { baseDz: 22, schoolCenterX: 3.3, radiusX: 2.9, radiusZ: 2.1, swimSpeed: 0.84, driftSpeedZ: -1.7, phase: 3.9, depthY: -0.25, isFlyingFish: false, scale: 2.05, leapPeriod: 6.2, leapOffset: 4.6 },
-    { baseDz: 27, schoolCenterX: -1.4, radiusX: 3.6, radiusZ: 2.8, swimSpeed: 0.74, driftSpeedZ: 1.7, phase: 4.6, depthY: -0.21, isFlyingFish: true, scale: 2.04, leapPeriod: 4.8, leapOffset: 2.8 },
-    { baseDz: 30, schoolCenterX: 1.6, radiusX: 3.8, radiusZ: 2.9, swimSpeed: 0.72, driftSpeedZ: 1.6, phase: 5.3, depthY: -0.24, isFlyingFish: false, scale: 2.12, leapPeriod: 5.8, leapOffset: 5.1 },
-    { baseDz: 34, schoolCenterX: -4.6, radiusX: 3.4, radiusZ: 2.5, swimSpeed: 0.79, driftSpeedZ: -1.6, phase: 1.2, depthY: -0.22, isFlyingFish: false, scale: 2.08, leapPeriod: 5.5, leapOffset: 1.5 },
-    { baseDz: 38, schoolCenterX: 4.8, radiusX: 3.5, radiusZ: 2.7, swimSpeed: 0.77, driftSpeedZ: 1.6, phase: 2.9, depthY: -0.20, isFlyingFish: true, scale: 1.98, leapPeriod: 4.5, leapOffset: 3.7 },
+    { baseDz: 14, schoolCenterX: -3.2, radiusX: 2.6, radiusZ: 2.0, swimSpeed: 0.78, driftSpeedZ: 1.7, phase: 0.2, depthY: -0.36, isFlyingFish: false, scale: 1.85, leapPeriod: 99, leapOffset: 0.8 },
+    { baseDz: 17, schoolCenterX: -3.8, radiusX: 2.9, radiusZ: 2.2, swimSpeed: 0.74, driftSpeedZ: 1.7, phase: 0.9, depthY: -0.44, isFlyingFish: false, scale: 1.75, leapPeriod: 99, leapOffset: 3.1 },
+    { baseDz: 20, schoolCenterX: -2.6, radiusX: 2.5, radiusZ: 1.9, swimSpeed: 0.80, driftSpeedZ: 1.6, phase: 1.7, depthY: -0.38, isFlyingFish: true, scale: 1.70, leapPeriod: 99, leapOffset: 1.9 },
+    { baseDz: 16, schoolCenterX: 3.4, radiusX: 2.8, radiusZ: 2.1, swimSpeed: 0.76, driftSpeedZ: -1.6, phase: 2.3, depthY: -0.36, isFlyingFish: false, scale: 1.88, leapPeriod: 99, leapOffset: 2.4 },
+    { baseDz: 19, schoolCenterX: 4.0, radiusX: 3.0, radiusZ: 2.3, swimSpeed: 0.72, driftSpeedZ: -1.6, phase: 3.1, depthY: -0.42, isFlyingFish: true, scale: 1.72, leapPeriod: 99, leapOffset: 0.4 },
+    { baseDz: 22, schoolCenterX: 2.9, radiusX: 2.6, radiusZ: 1.9, swimSpeed: 0.79, driftSpeedZ: -1.5, phase: 3.9, depthY: -0.46, isFlyingFish: false, scale: 1.78, leapPeriod: 99, leapOffset: 4.6 },
+    { baseDz: 27, schoolCenterX: -1.2, radiusX: 3.1, radiusZ: 2.4, swimSpeed: 0.70, driftSpeedZ: 1.5, phase: 4.6, depthY: -0.40, isFlyingFish: true, scale: 1.76, leapPeriod: 99, leapOffset: 2.8 },
+    { baseDz: 30, schoolCenterX: 1.4, radiusX: 3.2, radiusZ: 2.5, swimSpeed: 0.68, driftSpeedZ: 1.4, phase: 5.3, depthY: -0.44, isFlyingFish: false, scale: 1.82, leapPeriod: 99, leapOffset: 5.1 },
+    { baseDz: 34, schoolCenterX: -3.9, radiusX: 2.9, radiusZ: 2.2, swimSpeed: 0.75, driftSpeedZ: -1.4, phase: 1.2, depthY: -0.40, isFlyingFish: false, scale: 1.80, leapPeriod: 99, leapOffset: 1.5 },
+    { baseDz: 38, schoolCenterX: 4.1, radiusX: 3.0, radiusZ: 2.3, swimSpeed: 0.73, driftSpeedZ: 1.4, phase: 2.9, depthY: -0.38, isFlyingFish: true, scale: 1.72, leapPeriod: 99, leapOffset: 3.7 },
   ];
 
   for (const fs of fishSpecs) {
@@ -1610,7 +1608,10 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
       disposables
     );
     built.root.scale.setScalar(fs.scale);
-    built.root.renderOrder = 2;
+    built.root.renderOrder = -4;
+    built.root.traverse((child) => {
+      child.renderOrder = -4;
+    });
     group.add(built.root);
 
     biolumFishes.push({
@@ -1626,20 +1627,20 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
       isFlyingFish: fs.isFlyingFish,
       leapPeriod: fs.leapPeriod,
       leapOffset: fs.leapOffset,
-      leapDuration: fs.isFlyingFish ? 1.55 : 1.25,
-      leapHeight: fs.isFlyingFish ? 1.35 : 0.95,
+      leapDuration: 0,
+      leapHeight: 0,
     });
   }
 
   // ============================================================================
-  // 3. 4 ARTICULATED 3D PULSING BIOLUMINESCENT JELLYFISH
+  // 3. 4 ARTICULATED 3D PULSING BIOLUMINESCENT JELLYFISH (100% SUBMERGED)
   // ============================================================================
   const jellyfishes: JellyfishRig[] = [];
   const jellySpecs = [
-    { baseDz: 16, baseX: -5.8, radiusX: 1.5, radiusZ: 1.3, driftSpeed: 0.35, phase: 0.5, depthY: -0.36, isViolet: false, scale: 1.48 },
-    { baseDz: 24, baseX: 6.2, radiusX: 1.6, radiusZ: 1.4, driftSpeed: 0.32, phase: 2.1, depthY: -0.40, isViolet: true, scale: 1.54 },
-    { baseDz: 32, baseX: -5.4, radiusX: 1.5, radiusZ: 1.3, driftSpeed: 0.38, phase: 3.8, depthY: -0.38, isViolet: true, scale: 1.44 },
-    { baseDz: 40, baseX: 5.8, radiusX: 1.7, radiusZ: 1.5, driftSpeed: 0.30, phase: 5.2, depthY: -0.38, isViolet: false, scale: 1.50 },
+    { baseDz: 16, baseX: -5.2, radiusX: 1.4, radiusZ: 1.2, driftSpeed: 0.32, phase: 0.5, depthY: -0.62, isViolet: false, scale: 1.32 },
+    { baseDz: 24, baseX: 5.5, radiusX: 1.5, radiusZ: 1.3, driftSpeed: 0.30, phase: 2.1, depthY: -0.68, isViolet: true, scale: 1.36 },
+    { baseDz: 32, baseX: -4.8, radiusX: 1.4, radiusZ: 1.2, driftSpeed: 0.34, phase: 3.8, depthY: -0.64, isViolet: true, scale: 1.28 },
+    { baseDz: 40, baseX: 5.2, radiusX: 1.5, radiusZ: 1.3, driftSpeed: 0.28, phase: 5.2, depthY: -0.66, isViolet: false, scale: 1.34 },
   ];
 
   for (const js of jellySpecs) {
@@ -1650,7 +1651,10 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
       disposables
     );
     built.root.scale.setScalar(js.scale);
-    built.root.renderOrder = 2;
+    built.root.renderOrder = -4;
+    built.root.traverse((child) => {
+      child.renderOrder = -4;
+    });
     group.add(built.root);
 
     jellyfishes.push({
@@ -1743,10 +1747,10 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
 
     plankton.points.position.set(centerCamX, baseWaterY, cameraZ - 8);
     plankton.material.uniforms.uTime.value = elapsed;
-    plankton.material.uniforms.uOpacity.value = vis * 0.90;
+    plankton.material.uniforms.uOpacity.value = vis * 0.32;
 
     // ------------------------------------------------------------------------
-    // A. UPDATE 3D ARTICULATED BIOLUMINESCENT HUMPBACK WHALES
+    // A. UPDATE 3D ARTICULATED BIOLUMINESCENT HUMPBACK WHALES (100% SUBMERGED)
     // ------------------------------------------------------------------------
     const dt = 0.08;
     for (let i = 0; i < whales.length; i++) {
@@ -1803,90 +1807,33 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
       while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
       const turnRate = Math.max(-0.8, Math.min(0.8, yawDelta / dt));
 
-      // Natural shallow surface-skimming cruise so dorsal ridge & blowhole periodically break the water surface
-      let breachY = -0.34 + Math.sin(elapsed * 0.85 + w.phase) * 0.16;
-      let breachPitch = Math.cos(elapsed * 0.85 + w.phase) * 0.06;
-      let breachRoll = 0;
-      let breachIntensity = 0;
-      let dorsalArch = 0;
-      let flipperSpread = 0;
+      // Deep, graceful underwater cruise — always completely submerged beneath the glassy lake surface
+      const submergedDepthY = -1.24 + Math.sin(elapsed * 0.65 + w.phase) * 0.12;
+      const swimPitch = Math.cos(elapsed * 0.65 + w.phase) * 0.045;
+      const bankRoll = -turnRate * 0.28;
 
-      if (w.canBreach) {
-        const cycleT =
-          (((elapsed + w.breachOffset) % w.breachPeriod) + w.breachPeriod) %
-          w.breachPeriod;
-        const inBreach = cycleT < w.breachDuration;
+      w.root.position.set(pNow.x, waterY + submergedDepthY, pNow.z);
+      w.root.rotation.set(swimPitch, yawNow, bankRoll, 'YXZ');
 
-        if (inBreach) {
-          const j = cycleT / w.breachDuration;
-          // 3-phase ballistic Humpback Whale breach:
-          // Phase 1 (j: 0 -> 0.18): Deep dive gather & powerful tail-fluke thrust
-          // Phase 2 (j: 0.18 -> 0.56): Explosive 68-degree steep breakout & soaring ballistic apex
-          // Phase 3 (j: 0.56 -> 1.0): Mid-air barrel roll, dorsal spine arch & heavy lateral/back splash-down
-          if (j < 0.16) {
-            const prep = Math.sin((j / 0.16) * Math.PI);
-            breachY = -0.34 - prep * 0.55;
-            breachPitch = -prep * 0.22 + (j / 0.16) * 0.48;
-            breachIntensity = (j / 0.16) * 0.25;
-          } else {
-            const uAir = (j - 0.16) / 0.84;
-            // Asymmetric ballistic trajectory: rapid thrust upward, graceful hang-time near apex, heavy gravity descent
-            const ballisticArc = Math.sin(Math.pow(uAir, 0.84) * Math.PI);
-            breachIntensity = ballisticArc;
-            breachY = -0.42 + ballisticArc * (w.breachHeight + 0.42);
-
-            // Pitch transitions from steep +1.16 rad (66.5 deg nose-up breakout) -> arched apex -> -0.52 rad back/flank entry
-            breachPitch = THREE.MathUtils.lerp(1.16, -0.54, Math.pow(uAir, 1.08));
-
-            // Authentic Humpback mid-air axial twist (110-degree barrel roll onto flank/back)
-            const rollCurve = smoothstep(0.12, 0.88, uAir);
-            breachRoll = rollCurve * 1.85 * w.rollDir * Math.sin(uAir * Math.PI * 0.92);
-
-            // Mid-air dorsal spine arch & wide pectoral wing spread
-            dorsalArch = Math.sin(uAir * Math.PI) * 0.36;
-            flipperSpread = Math.sin(uAir * Math.PI) * 0.58;
-          }
-
-          if (!w.lastInBreach && vis > 0.20 && corridorFade > 0.20) {
-            triggerSplash(pNow.x, waterY, pNow.z, elapsed, 1.25);
-          }
-          if (
-            j > 0.73 &&
-            j - 0.022 <= 0.73 &&
-            vis > 0.20 &&
-            corridorFade > 0.20
-          ) {
-            triggerSplash(pNow.x, waterY, pNow.z, elapsed, 1.55);
-          }
-        }
-        w.lastInBreach = inBreach;
-      }
-
-      w.root.position.set(pNow.x, waterY + breachY, pNow.z);
-      const bankRoll = -turnRate * 0.35 + breachRoll;
-      w.root.rotation.set(breachPitch, yawNow, bankRoll, 'YXZ');
-
-      const swimFreq = 2.15 + breachIntensity * 1.25;
+      const swimFreq = 1.85;
       const swimWave = elapsed * swimFreq + w.phase * 3.0;
-      const flukeAmp = 0.24 + breachIntensity * 0.16;
+      const flukeAmp = 0.22;
 
-      w.midBodyPivot.rotation.x =
-        Math.sin(swimWave) * (flukeAmp * 0.52) - dorsalArch * 0.65;
-      w.midBodyPivot.rotation.y = -turnRate * 0.28;
+      w.midBodyPivot.rotation.x = Math.sin(swimWave) * (flukeAmp * 0.50);
+      w.midBodyPivot.rotation.y = -turnRate * 0.26;
 
       w.pedunclePivot.rotation.x =
-        Math.sin(swimWave - 0.85) * (flukeAmp * 0.78) - dorsalArch * 0.85;
-      w.pedunclePivot.rotation.y = -turnRate * 0.34;
+        Math.sin(swimWave - 0.85) * (flukeAmp * 0.76);
+      w.pedunclePivot.rotation.y = -turnRate * 0.32;
 
       w.flukePivot.rotation.x =
-        Math.sin(swimWave - 1.65) * (flukeAmp * 1.12) - dorsalArch * 0.45;
+        Math.sin(swimWave - 1.65) * (flukeAmp * 1.05);
 
-      const flipperSweep =
-        Math.sin(swimWave - 0.4) * 0.22 + flipperSpread;
+      const flipperSweep = Math.sin(swimWave - 0.4) * 0.18;
       w.leftFlipperPivot.rotation.z = -flipperSweep;
-      w.leftFlipperPivot.rotation.y = Math.cos(swimWave) * 0.12 - flipperSpread * 0.25;
+      w.leftFlipperPivot.rotation.y = Math.cos(swimWave) * 0.10;
       w.rightFlipperPivot.rotation.z = flipperSweep;
-      w.rightFlipperPivot.rotation.y = -Math.cos(swimWave) * 0.12 + flipperSpread * 0.25;
+      w.rightFlipperPivot.rotation.y = -Math.cos(swimWave) * 0.10;
 
       const actorAlpha = vis * corridorFade;
       for (const mat of w.materials) {
@@ -1895,19 +1842,15 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
         mat.uniforms.uWaterY.value = waterY;
       }
 
-      w.runoffPoints.visible = breachIntensity > 0.08;
-      w.runoffMat.uniforms.uTime.value = elapsed;
-      w.runoffMat.uniforms.uBreachIntensity.value = smoothstep(0.08, 0.45, breachIntensity);
-      w.runoffMat.uniforms.uOpacity.value = actorAlpha;
+      w.runoffPoints.visible = false;
 
-      w.glowPoolMesh.position.set(pNow.x, waterY + 0.03, pNow.z);
+      w.glowPoolMesh.position.set(pNow.x, waterY - 0.04, pNow.z);
       w.glowPoolMat.uniforms.uTime.value = elapsed + w.phase;
-      w.glowPoolMat.uniforms.uIntensity.value =
-        actorAlpha * (0.52 + breachIntensity * 0.46);
+      w.glowPoolMat.uniforms.uIntensity.value = actorAlpha * 0.15;
     }
 
     // ------------------------------------------------------------------------
-    // B. UPDATE 3D KOI-RIGGED BIOLUMINESCENT DORADO & FLYING FISH
+    // B. UPDATE 3D KOI-RIGGED BIOLUMINESCENT DORADO & FLYING FISH (100% SUBMERGED)
     // ------------------------------------------------------------------------
     for (let i = 0; i < biolumFishes.length; i++) {
       const f = biolumFishes[i];
@@ -1950,35 +1893,17 @@ export function createCosmicSeaLife(maxAnisotropy = 4): CosmicSeaController {
       }
       const yaw = Math.atan2(-dx, -dzStep);
 
-      const leapCycle =
-        (((elapsed + f.leapOffset) % f.leapPeriod) + f.leapPeriod) %
-        f.leapPeriod;
-      let jumpY = 0;
-      let jumpPitch = 0;
-      let jumpRoll = 0;
-      let isLeaping = false;
+      const cruiseBob = Math.sin(elapsed * 2.1 + f.phase) * 0.035;
+      const swimPitch = Math.cos(elapsed * 2.1 + f.phase) * 0.04;
+      f.root.position.set(pNow.x, waterY + f.depthY + cruiseBob, pNow.z);
+      f.root.rotation.set(swimPitch, yaw, 0, 'YXZ');
 
-      if (leapCycle < f.leapDuration) {
-        isLeaping = true;
-        const j = leapCycle / f.leapDuration;
-        const jumpArc = Math.sin(j * Math.PI);
-        jumpY = jumpArc * f.leapHeight;
-        jumpPitch = Math.cos(j * Math.PI) * 0.62;
-        jumpRoll = Math.sin(j * Math.PI * 2.0) * 0.16;
-      }
-
-      const cruiseBob = Math.sin(elapsed * 2.4 + f.phase) * 0.04;
-      f.root.position.set(pNow.x, waterY + f.depthY + cruiseBob + jumpY, pNow.z);
-      f.root.rotation.set(jumpPitch, yaw, jumpRoll, 'YXZ');
-
-      const wFreq = isLeaping ? 15.0 : 8.8;
+      const wFreq = 8.4;
       const wPhase = elapsed * wFreq + f.phase * 5.0;
-      f.midBody.rotation.y = Math.sin(wPhase) * 0.24;
-      f.tailGroup.rotation.y = Math.sin(wPhase - 1.1) * 0.42;
+      f.midBody.rotation.y = Math.sin(wPhase) * 0.22;
+      f.tailGroup.rotation.y = Math.sin(wPhase - 1.1) * 0.38;
 
-      const finPaddle = isLeaping && f.isFlyingFish
-        ? Math.sin(elapsed * 24.0 + f.phase) * 0.10
-        : Math.sin(wPhase * 0.6) * 0.22;
+      const finPaddle = Math.sin(wPhase * 0.6) * 0.20;
       f.leftFin.rotation.z = finPaddle;
       f.rightFin.rotation.z = -finPaddle;
 
