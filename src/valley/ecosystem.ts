@@ -3205,19 +3205,19 @@ function createFloweringBushGeometries(): {
 }
 
 /**
- * Delicate cluster of 7 curved floating cherry-blossom petals riding the calm river surface.
+ * Delicate cluster of 9 dainty rounded floating cherry-blossom petals riding the calm river surface.
  */
 function createFloatingPetalClusterGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const rng = createRng(4831);
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 9; i++) {
     const ang = rng() * Math.PI * 2;
-    const dist = Math.sqrt(rng()) * 0.78;
-    const petal = new THREE.CircleGeometry(0.11 + rng() * 0.06, 5);
-    petal.scale(1.0, 1.35, 1.0);
+    const dist = Math.sqrt(rng()) * 0.86;
+    const petal = new THREE.CircleGeometry(0.048 + rng() * 0.026, 8);
+    petal.scale(1.0, 1.32, 1.0);
     petal.rotateX(-Math.PI / 2);
     petal.rotateY(rng() * Math.PI * 2);
-    petal.translate(Math.cos(ang) * dist, 0.015 + i * 0.002, Math.sin(ang) * dist);
+    petal.translate(Math.cos(ang) * dist, 0.015 + i * 0.0015, Math.sin(ang) * dist);
     parts.push(petal);
   }
   const merged = mergeSimpleGeometries(parts);
@@ -4692,6 +4692,25 @@ export function createValleyEcosystem(
     });
   }
 
+  // 26 Lush Overhanging Sakura Sunrise Rebirth Trees framing the rosy dawn bridge after Galaxies (u = 0.968..0.999 -> Station 01!)
+  // Starts at u = 0.968 so Station 13 Galaxies (u = 0.943) commands an unobstructed cosmic sky AND all trunks rest on solidly raised banks!
+  const rebirthSakuraCount = 26;
+  for (let i = 0; i < rebirthSakuraCount; i++) {
+    const t = i / (rebirthSakuraCount - 1);
+    const u = 0.968 + t * 0.031 + (sakuraRng() - 0.5) * 0.001;
+    const side = i % 2 === 0 ? -1 : 1;
+    // Keep clear sightline right next to the Rebirth Torii pillars at u = 0.985
+    const nearTorii = Math.abs(u - 0.985) < 0.0045;
+    const lat = nearTorii ? 12.8 + sakuraRng() * 4.5 : 9.6 + sakuraRng() * 6.4;
+    sakuraPlacements.push({
+      baseZ: VALLEY_LOOP_LENGTH * (1 - u),
+      lateralX: side * lat,
+      scale: 1.04 + sakuraRng() * 0.42,
+      rotY: side > 0 ? Math.PI + (sakuraRng() - 0.5) * 0.5 : (sakuraRng() - 0.5) * 0.5,
+      phase: sakuraRng() * Math.PI * 2,
+    });
+  }
+
   const sakuraTrunkInst = new THREE.InstancedMesh(
     sakuraGeos.trunkGeo,
     barkMat,
@@ -4711,8 +4730,19 @@ export function createValleyEcosystem(
     new THREE.Color('#ec9fb9'),
     new THREE.Color('#fbe4eb'),
   ];
+  const sakuraSunriseTints = [
+    new THREE.Color('#ffd2e2'), // Warm pastel sunrise sakura
+    new THREE.Color('#ffebf2'), // Sunlit pearl-blush cherry blossom
+    new THREE.Color('#ffb8cf'), // Vibrant rose-petal pink
+    new THREE.Color('#ffe0da'), // Peach-kissed dawn blossom
+  ];
   for (let i = 0; i < sakuraPlacements.length; i++) {
-    sakuraBlossomInst.setColorAt(i, sakuraTints[i % sakuraTints.length]);
+    const uSak = 1 - sakuraPlacements[i].baseZ / VALLEY_LOOP_LENGTH;
+    if (uSak > 0.95) {
+      sakuraBlossomInst.setColorAt(i, sakuraSunriseTints[i % sakuraSunriseTints.length]);
+    } else {
+      sakuraBlossomInst.setColorAt(i, sakuraTints[i % sakuraTints.length]);
+    }
   }
   if (sakuraBlossomInst.instanceColor) sakuraBlossomInst.instanceColor.needsUpdate = true;
   root.add(sakuraTrunkInst);
@@ -4886,13 +4916,13 @@ export function createValleyEcosystem(
   root.add(bushLeafInst);
   root.add(bushBloomInst);
 
-  // 260 Instanced Floating Cherry-Blossom Petals & Crimson Autumn Maple Leaves drifting across the water surface
+  // Delicate Instanced Floating Cherry-Blossom Petals & Crimson Autumn Maple Leaves drifting across the water surface
   const floatingPetalGeo = createFloatingPetalClusterGeometry();
   const floatingPetalMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: new THREE.Color(0x2e121c),
-    emissiveIntensity: 0.42,
-    roughness: 0.52,
+    color: 0xffc6da,
+    emissive: new THREE.Color(0x3a1022),
+    emissiveIntensity: 0.24,
+    roughness: 0.64,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
@@ -4929,29 +4959,189 @@ export function createValleyEcosystem(
     floatingPetalPlacements.push({
       baseZ: VALLEY_LOOP_LENGTH * (1 - u),
       lateralX: latX,
-      scale: 0.72 + floatPetalRng() * 0.92,
+      scale: 0.56 + floatPetalRng() * 0.52,
       rotY: floatPetalRng() * Math.PI * 2,
       phase: floatPetalRng() * Math.PI * 2,
     });
   }
+  // 160 Abundant Delicate Floating Sakura Petals blanketing the rosy dawn river across the Rebirth Bridge (u = 0.964..1.000 -> 0.000..0.048)
+  for (let i = 0; i < 160; i++) {
+    const inLateWrap = i < 110;
+    const u = inLateWrap
+      ? 0.964 + floatPetalRng() * 0.036
+      : 0.001 + floatPetalRng() * 0.046;
+    const maxLat = inLateWrap ? 9.5 : 7.8;
+    floatingPetalPlacements.push({
+      baseZ: VALLEY_LOOP_LENGTH * (1 - u),
+      lateralX: (floatPetalRng() * 2 - 1) * maxLat,
+      scale: 0.54 + floatPetalRng() * 0.54,
+      rotY: floatPetalRng() * Math.PI * 2,
+      phase: floatPetalRng() * Math.PI * 2,
+    });
+  }
+
   const floatingPetalInst = new THREE.InstancedMesh(
     floatingPetalGeo,
     floatingPetalMat,
     floatingPetalPlacements.length
   );
   floatingPetalInst.frustumCulled = false;
+  const sakuraWaterPetalTints = [
+    new THREE.Color('#ff8eb6'), // Soft rose sakura petal
+    new THREE.Color('#ffabc8'), // Blush cherry petal
+    new THREE.Color('#ffc4db'), // Delicate pastel pink petal
+    new THREE.Color('#f796b2'), // Warm dawn peach-rose petal
+  ];
   for (let i = 0; i < floatingPetalPlacements.length; i++) {
     const uPetal = 1 - floatingPetalPlacements[i].baseZ / VALLEY_LOOP_LENGTH;
     if (uPetal > 0.346 && uPetal < 0.438) {
       floatingPetalInst.setColorAt(i, mapleTints[i % mapleTints.length]);
-    } else if (uPetal > 0.520) {
+    } else if (uPetal > 0.520 && uPetal < 0.620) {
       floatingPetalInst.setColorAt(i, sunsetGoldTreeTints[i % sunsetGoldTreeTints.length]);
+    } else if (uPetal >= 0.950 || uPetal < 0.048) {
+      floatingPetalInst.setColorAt(i, sakuraWaterPetalTints[i % sakuraWaterPetalTints.length]);
     } else {
-      floatingPetalInst.setColorAt(i, sakuraTints[i % sakuraTints.length]);
+      floatingPetalInst.setColorAt(i, sakuraWaterPetalTints[i % sakuraWaterPetalTints.length]);
     }
   }
   if (floatingPetalInst.instanceColor) floatingPetalInst.instanceColor.needsUpdate = true;
   root.add(floatingPetalInst);
+
+  // Sakura Sunrise Rebirth Torii Archway spanning the river at u = 0.982 (visual portal welcoming the new dawn cycle!)
+  const sakuraRebirthTorii = new THREE.Group();
+  {
+    const spanHalf = 6.9;
+    const pillarH = 10.6;
+
+    // Twin weathered basalt water plinths + tapered vermilion-cedar Torii pillars
+    for (const side of [-1, 1]) {
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.68, 0.86, 1.5, 10),
+        darkBasaltArchMat
+      );
+      plinth.position.set(side * spanHalf, 0.55, 0);
+      sakuraRebirthTorii.add(plinth);
+
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.48, pillarH, 12),
+        crimsonTempleMat
+      );
+      pillar.position.set(side * spanHalf, pillarH * 0.5 + 0.6, 0);
+      pillar.rotation.z = -side * 0.032; // Traditional gentle inward Torii cant
+      sakuraRebirthTorii.add(pillar);
+
+      // Decorative gilded bronze collar bands
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.43, 0.24, 12),
+        templeGoldMat
+      );
+      collar.position.set(side * spanHalf, 8.9, 0);
+      sakuraRebirthTorii.add(collar);
+
+      // Hanging warm dawn paper lantern beneath the lower nuki beam
+      const cord = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.025, 0.025, 1.25, 6),
+        ironMat
+      );
+      cord.position.set(side * (spanHalf - 1.55), 8.2, 0);
+      sakuraRebirthTorii.add(cord);
+
+      const lantern = new THREE.Mesh(
+        new THREE.SphereGeometry(0.46, 12, 10),
+        redSilkLanternMat
+      );
+      lantern.scale.set(0.92, 1.28, 0.92);
+      lantern.position.set(side * (spanHalf - 1.55), 7.25, 0);
+      sakuraRebirthTorii.add(lantern);
+
+      const lanternGlowMat = new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xffc6b8,
+        transparent: true,
+        opacity: 0.64,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      disposables.push(lanternGlowMat);
+      const lanternGlow = new THREE.Sprite(lanternGlowMat);
+      lanternGlow.scale.set(3.4, 3.4, 1);
+      lanternGlow.position.set(side * (spanHalf - 1.55), 7.25, 0);
+      sakuraRebirthTorii.add(lanternGlow);
+    }
+
+    // Lower Nuki tie-beam piercing both pillars
+    const nuki = new THREE.Mesh(
+      new THREE.BoxGeometry(spanHalf * 2 + 3.6, 0.52, 0.56),
+      crimsonTempleMat
+    );
+    nuki.position.set(0, 8.85, 0);
+    sakuraRebirthTorii.add(nuki);
+
+    // Sculpted upturned Kasagi top lintel (curved 3-piece wooden ridge with dark slate cap)
+    const kasagiMid = new THREE.Mesh(
+      new THREE.BoxGeometry(spanHalf * 2 + 3.4, 0.66, 0.88),
+      crimsonTempleMat
+    );
+    kasagiMid.position.set(0, 10.65, 0);
+    sakuraRebirthTorii.add(kasagiMid);
+
+    const kasagiCap = new THREE.Mesh(
+      new THREE.BoxGeometry(spanHalf * 2 + 3.7, 0.28, 1.04),
+      darkBasaltArchMat
+    );
+    kasagiCap.position.set(0, 11.08, 0);
+    sakuraRebirthTorii.add(kasagiCap);
+
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.58, 0.90),
+        crimsonTempleMat
+      );
+      wing.position.set(side * (spanHalf + 2.55), 11.02, 0);
+      wing.rotation.z = side * 0.24;
+      sakuraRebirthTorii.add(wing);
+
+      const wingCap = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 0.25, 1.06),
+        darkBasaltArchMat
+      );
+      wingCap.position.set(side * (spanHalf + 2.65), 11.42, 0);
+      wingCap.rotation.z = side * 0.24;
+      sakuraRebirthTorii.add(wingCap);
+    }
+
+    // Central gilded Rebirth Tablet (Gakuzuka) framed between Kasagi & Nuki
+    const tabletFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 1.55, 0.34),
+      templeGoldMat
+    );
+    tabletFrame.position.set(0, 9.75, 0);
+    sakuraRebirthTorii.add(tabletFrame);
+
+    const tabletCore = new THREE.Mesh(
+      new THREE.BoxGeometry(0.86, 1.24, 0.38),
+      darkBasaltArchMat
+    );
+    tabletCore.position.set(0, 9.75, 0);
+    sakuraRebirthTorii.add(tabletCore);
+
+    // Lush pink Sakura blossom clusters draped gracefully across the eaves of the Rebirth Torii
+    const boughSpots = [
+      { x: -7.4, y: 11.4, z: 0.45, s: 0.46, ry: 0.4 },
+      { x: -4.2, y: 11.2, z: -0.35, s: 0.42, ry: 1.5 },
+      { x: 4.5, y: 11.2, z: 0.4, s: 0.44, ry: -0.8 },
+      { x: 7.5, y: 11.4, z: -0.35, s: 0.48, ry: 2.2 },
+    ];
+    for (const bs of boughSpots) {
+      const bough = new THREE.Mesh(sakuraGeos.blossomGeo, sakuraBlossomMat);
+      bough.scale.setScalar(bs.s);
+      bough.position.set(bs.x, bs.y - 6.35 * bs.s, bs.z);
+      bough.rotation.y = bs.ry;
+      sakuraRebirthTorii.add(bough);
+    }
+  }
+  root.add(sakuraRebirthTorii);
+  const sakuraRebirthToriiBaseZ = VALLEY_LOOP_LENGTH * (1 - 0.985);
 
   // 2 Traditional Chinese Hexagonal Waterside Pavilions (Ting) perched over calm coves in Station 03 Gorge & Station 08 Dawn Highlands
   const chinesePavilionSpecs = [
@@ -5212,7 +5402,7 @@ export function createValleyEcosystem(
   disposables.push(lanternBaseGeo, lanternShadeGeo);
 
   const riverLanternPlacements: WaterPropPlacement[] = [];
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 60; i++) {
     let u: number;
     let latMin: number;
     let latMax: number;
@@ -5228,10 +5418,15 @@ export function createValleyEcosystem(
       u = 0.232 + ((i - 18) / 18) * 0.110;
       latMin = 3.2;
       latMax = 14.5;
-    } else {
+    } else if (i < 42) {
       u = 0.358 + ((i - 36) / 6) * 0.072;
       latMin = 3.0;
       latMax = 7.4;
+    } else {
+      // Magical Tōrō Nagashi floating paper lanterns lighting up across the late Sunset Lagoon (Station 08 -> 09 transition)
+      u = 0.546 + ((i - 42) / 18) * 0.060;
+      latMin = 2.6;
+      latMax = 11.2;
     }
     const side = i % 2 === 0 ? -1 : 1;
     riverLanternPlacements.push({
@@ -5378,6 +5573,20 @@ export function createValleyEcosystem(
         const wy = getWaterSurfaceY(wz);
         sanctuaryMoonBridge.position.set(cx, wy, wz);
         sanctuaryMoonBridge.rotation.y = Math.atan2(-(cxAhead - cx), 4.0);
+      }
+    }
+
+    // Place the Sakura Sunrise Rebirth Torii Archway spanning the calm dawn channel at u = 0.982
+    {
+      const wz = wrapZ(sakuraRebirthToriiBaseZ, minZ);
+      const dist = cameraZ - wz;
+      sakuraRebirthTorii.visible = dist > -maxBehind && dist < maxVisibleAhead + 26;
+      if (sakuraRebirthTorii.visible) {
+        const cx = getPathCenterX(wz);
+        const cxAhead = getPathCenterX(wz - 5.0);
+        const wy = getWaterSurfaceY(wz);
+        sakuraRebirthTorii.position.set(cx, wy, wz);
+        sakuraRebirthTorii.rotation.y = Math.atan2(-(cxAhead - cx), 5.0);
       }
     }
 
@@ -5769,7 +5978,7 @@ export function createValleyEcosystem(
       const wx = getPathCenterX(wz) + s.lateralX;
       const gy = getValleyHeight(wx, wz);
       const wy = getWaterSurfaceY(wz);
-      if (gy < wy - 0.15) {
+      if (gy < wy + 0.35) {
         _dummy.scale.set(0, 0, 0);
         _dummy.updateMatrix();
         sakuraTrunkInst.setMatrixAt(i, _dummy.matrix);
@@ -5778,7 +5987,7 @@ export function createValleyEcosystem(
       }
       const swayX = Math.sin(elapsed * 0.72 + s.phase) * 0.028;
       const swayZ = Math.cos(elapsed * 0.58 + s.phase * 1.2) * 0.022;
-      _dummy.position.set(wx, gy - 0.55, wz);
+      _dummy.position.set(wx, gy - 1.05, wz);
       _dummy.rotation.set(swayX, s.rotY, swayZ);
       _dummy.scale.setScalar(s.scale);
       _dummy.updateMatrix();

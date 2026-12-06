@@ -326,8 +326,8 @@ test('atmosphere phase transitions smoothly across all 13 stations including 5 s
   const glacier = getAtmospherePhase(-630); // u ~ 0.485 (Glacial Frost Valley)
   const dawn = getAtmospherePhase(-740); // u ~ 0.569 (Golden Dawn Highlands)
 
-  const planets = getAtmospherePhase(-826); // Station 09: Planetas
-  const stars = getAtmospherePhase(-926); // Station 10: Estrellas
+  const stars = getAtmospherePhase(-826); // Station 09: Estrellas y Constelaciones Reales
+  const planets = getAtmospherePhase(-926); // Station 10: Planetas
   const nebulae = getAtmospherePhase(-1026); // Station 11: Nebulosas
   const meteors = getAtmospherePhase(-1126); // Station 12: Meteoros
   const galaxies = getAtmospherePhase(-1226); // Station 13: Galaxias
@@ -347,24 +347,24 @@ test('atmosphere phase transitions smoothly across all 13 stations including 5 s
   );
   assert.ok(
     dawn.dawnFactor > 0.8 && dawn.fogR > midnight.fogR + 0.08 && dawn.starVisibility < 0.45,
-    'Station 08 highland climb should warm into golden misty dawn'
+    'Station 08 highland climb should warm into golden misty sunset'
   );
 
-  // Verify exact sequential order & separation of the 5 cosmic stations
+  // Verify exact sequential order & separation of the 5 cosmic stations (09 Estrellas/Constelaciones -> 10 Planetas -> 11 Nebulosas -> 12 Meteoros -> 13 Galaxias)
   assert.ok(
-    planets.cosmosFactor > 0.95 && planets.cosmosPlanets > 0.95 && planets.cosmosStars < 0.05,
-    'Station 09 should isolate Planetas'
+    stars.cosmosFactor > 0.95 && stars.cosmosStars > 0.95 && stars.cosmosPlanets < 0.05,
+    'Station 09 should isolate Estrellas y Constelaciones Reales immediately after sunset'
   );
   assert.ok(
-    stars.cosmosFactor > 0.95 && stars.cosmosStars > 0.95 && stars.cosmosPlanets < 0.05 && stars.cosmosNebulae < 0.05,
-    'Station 10 should isolate Estrellas'
+    planets.cosmosFactor > 0.95 && planets.cosmosPlanets > 0.95 && planets.cosmosStars < 0.05 && planets.cosmosNebulae < 0.05,
+    'Station 10 should isolate Planetas emerging after the starry night'
   );
   assert.ok(
-    nebulae.cosmosFactor > 0.95 && nebulae.cosmosNebulae > 0.95 && nebulae.cosmosStars < 0.05 && nebulae.cosmosMeteors < 0.05,
+    nebulae.cosmosFactor > 0.95 && nebulae.cosmosNebulae > 0.95 && nebulae.cosmosPlanets < 0.05 && nebulae.cosmosMeteors < 0.05,
     'Station 11 should isolate Nebulosas'
   );
   assert.ok(
-    meteors.cosmosFactor > 0.95 && meteors.cosmosMeteors > 0.95 && meteors.cosmosNebulae < 0.05 && meteors.cosmosGalaxies < 0.05,
+    meteors.cosmosFactor > 0.95 && meteors.cosmosMeteors > 0.95 && nebulae.cosmosMeteors < 0.05 && meteors.cosmosGalaxies < 0.05,
     'Station 12 should isolate Meteoros'
   );
   assert.ok(
@@ -385,7 +385,24 @@ test('atmosphere phase transitions smoothly across all 13 stations including 5 s
   assert.ok(Math.abs(a.dawnFactor - b.dawnFactor) < 1e-6);
   assert.ok(Math.abs(a.cosmosFactor - b.cosmosFactor) < 1e-6);
   assert.ok(Math.abs(a.cosmosGalaxies - b.cosmosGalaxies) < 1e-6);
+  assert.ok(Math.abs(a.sakuraSunriseFactor - b.sakuraSunriseFactor) < 1e-6);
   assert.ok(Math.abs(a.fogR - b.fogR) < 1e-6);
+
+  // Verify Bosque de Cerezos al Amanecer rebirth bridge sits cleanly right after Galaxies (13 -> 01)
+  const rebirthLate = getAtmospherePhase(-1285); // u ~ 0.988
+  const rebirthEarly = getAtmospherePhase(-10); // u ~ 0.008
+  assert.ok(
+    galaxies.sakuraSunriseFactor < 0.05,
+    'Station 13 Galaxies should remain deep-space dark before Sakura Sunrise opens'
+  );
+  assert.ok(
+    rebirthLate.sakuraSunriseFactor > 0.85 && rebirthEarly.sakuraSunriseFactor > 0.85,
+    'Sakura Sunrise Rebirth bridge should glow warmly across the cycle wrap (u ~ 0.98..1.00 -> 0.00..0.02)'
+  );
+  assert.ok(
+    rebirthLate.cosmosFactor < 0.15,
+    'deep-space cosmos should recede cleanly as the Sakura Sunrise Rebirth bridge opens'
+  );
 
   const nearTemple = getTempleProximity(-85.8); // u = 0.066
   const farTemple = getTempleProximity(-1026); // u = 0.789

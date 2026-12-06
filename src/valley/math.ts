@@ -130,7 +130,7 @@ export function getValleyHeight(x: number, z: number): number {
   const lakeOpenness =
     smoothstep01(0.224, 0.268, u) * (1 - smoothstep01(0.340, 0.382, u));
   const cosmosOpenness =
-    smoothstep01(0.532, 0.562, u) * (1 - smoothstep01(0.976, 0.996, u));
+    smoothstep01(0.532, 0.562, u) * (1 - smoothstep01(0.954, 0.982, u));
 
   const bowlCoeff =
     0.023 +
@@ -171,7 +171,7 @@ export function getValleyHeight(x: number, z: number): number {
   const isSanctuaryLake =
     smoothstep01(0.218, 0.248, u) * (1 - smoothstep01(0.340, 0.372, u));
   const isCosmicLake =
-    smoothstep01(0.532, 0.562, u) * (1 - smoothstep01(0.978, 0.998, u));
+    smoothstep01(0.532, 0.562, u) * (1 - smoothstep01(0.956, 0.984, u));
   const troughWidthSq =
     40.0 -
     isWaterfallZone * 6.0 +
@@ -245,7 +245,7 @@ export function sampleCameraPath(progress: number): CameraSample {
     smoothstep01(0.118, 0.142, u) * (1 - smoothstep01(0.172, 0.188, u)) +
     smoothstep01(0.238, 0.270, u) * (1 - smoothstep01(0.328, 0.360, u)) * 0.85;
   const cosmosGaze =
-    smoothstep01(0.594, 0.622, u) * (1 - smoothstep01(0.976, 0.996, u));
+    smoothstep01(0.594, 0.622, u) * (1 - smoothstep01(0.954, 0.982, u));
 
   // Generous vertical + perpendicular clearance over the steeper taller waterfall face prevents water ever clipping camera lens
   // Also stay gracefully above the ascending boat on the smooth 350u multi-biome return climb
@@ -563,9 +563,10 @@ export function getWeatherRainIntensity(z: number, elapsed: number): number {
   const gorgeMist = smoothstep01(0.105, 0.132, u) * (1 - smoothstep01(0.180, 0.215, u));
   const sanctuaryMist =
     smoothstep01(0.222, 0.260, u) * (1 - smoothstep01(0.335, 0.370, u));
-  // Crystal-clear cloud-free air across all 5 Cosmic Observatory stations (Planetas -> Estrellas -> Nebulosas -> Meteoros -> Galaxias)
-  const cosmosClear = smoothstep01(0.585, 0.618, u) * (1 - smoothstep01(0.974, 0.998, u));
-  const raw = (temporalWave + gorgeMist * 0.14 + sanctuaryMist * 0.1) * (1 - cosmosClear * 0.94);
+  // Crystal-clear cloud-free air across all 5 Cosmic Observatory stations and serene Sakura Sunrise rebirth bridge
+  const cosmosClear = smoothstep01(0.585, 0.618, u) * (1 - smoothstep01(0.958, 0.984, u));
+  const sakuraDawnClear = Math.max(smoothstep01(0.954, 0.982, u), 1 - smoothstep01(0.018, 0.062, u));
+  const raw = (temporalWave + gorgeMist * 0.14 + sanctuaryMist * 0.1) * (1 - Math.max(cosmosClear * 0.94, sakuraDawnClear * 0.88));
   return Math.max(0.02, Math.min(0.92, raw));
 }
 
@@ -578,13 +579,15 @@ export interface AtmospherePhase {
   autumnFactor: number;
   /** Crisp alpine frost & aurora glacier valley phase */
   glacierFactor: number;
-  /** Golden-amber misty highland dawn phase */
+  /** Golden-crimson sunset lagoon phase (Station 08) */
   dawnFactor: number;
+  /** Rosy cherry-blossom rebirth sunrise bridging Station 13 Galaxies back into Station 01 */
+  sakuraSunriseFactor: number;
   /** Overall crystal-clear deep-space Universe Observatory weight spanning Stations 09..13 */
   cosmosFactor: number;
-  /** Station 09 (Planetas): Ringed gas giant, ocean planet, Mars-like world & cratered moon */
+  /** Station 10 (Planetas): Ringed gas giant, ocean planet, Mars-like world & cratered moon */
   cosmosPlanets: number;
-  /** Station 10 (Estrellas): Dense spectral starfield, Pleiades open cluster & globular star cluster */
+  /** Station 09 (Estrellas y Constelaciones): Dense spectral starfield & real astronomical constellations */
   cosmosStars: number;
   /** Station 11 (Nebulosas): Sweeping Carina/Orion H-alpha & O-III deep-space emission nebulae */
   cosmosNebulae: number;
@@ -596,7 +599,7 @@ export interface AtmospherePhase {
   fogR: number;
   fogG: number;
   fogB: number;
-  /** Star & aurora visibility (1 at deep night & cosmic stations, softly fading toward golden dawn) */
+  /** Star & aurora visibility (1 at deep night & cosmic stations, softly fading toward sunset & rosy sakura sunrise) */
   starVisibility: number;
 }
 
@@ -608,8 +611,14 @@ export interface AtmospherePhase {
  * - Station 07: Glacial Alpine Frost & Aurora (u ~ 0.438..0.527)
  * - Station 08: Golden Misty Dawn Highlands (u ~ 0.527..0.612)
  * - Stations 09..13: Extended 505u Deep-Space Cosmic Observatory (u ~ 0.612..1.000):
- *     09 Planetas -> 10 Estrellas -> 11 Nebulosas -> 12 Meteoros -> 13 Galaxias
+ *     09 Estrellas y Constelaciones -> 10 Planetas -> 11 Nebulosas -> 12 Meteoros -> 13 Galaxias
  */
+export function getSunsetHorizonProgress(z: number): number {
+  const u = getLoopU(z);
+  // Smooth [0 -> 1] sunset progression across Station 08 (u = 0.530..0.602) as the Giant Sun sinks below the horizon
+  return smoothstep01(0.530, 0.602, u);
+}
+
 export function getAtmospherePhase(z: number): AtmospherePhase {
   const u = getLoopU(z);
   const autumnFactor = Math.max(
@@ -625,18 +634,20 @@ export function getAtmospherePhase(z: number): AtmospherePhase {
     Math.min(1, smoothstep01(0.520, 0.550, u) * (1 - smoothstep01(0.588, 0.615, u)))
   );
 
-  // Extended 5-station Cosmic Observatory weights synced 1:1 with chapters 09..13
+  // Extended 5-station Cosmic Observatory weights synced 1:1 with chapters 09..13:
+  // Station 09: Starry Night & Real Constellations (emerges right as the sunset finishes hiding!)
+  // Station 10: Planets (emerges slowly and gradually out of the starry night!)
   const cosmosFactor = Math.max(
     0,
-    Math.min(1, smoothstep01(0.590, 0.618, u) * (1 - smoothstep01(0.974, 0.996, u)))
-  );
-  const cosmosPlanets = Math.max(
-    0,
-    Math.min(1, smoothstep01(0.592, 0.614, u) * (1 - smoothstep01(0.672, 0.698, u)))
+    Math.min(1, smoothstep01(0.588, 0.616, u) * (1 - smoothstep01(0.954, 0.980, u)))
   );
   const cosmosStars = Math.max(
     0,
-    Math.min(1, smoothstep01(0.666, 0.690, u) * (1 - smoothstep01(0.748, 0.774, u)))
+    Math.min(1, smoothstep01(0.590, 0.614, u) * (1 - smoothstep01(0.672, 0.698, u)))
+  );
+  const cosmosPlanets = Math.max(
+    0,
+    Math.min(1, smoothstep01(0.662, 0.692, u) * (1 - smoothstep01(0.748, 0.774, u)))
   );
   const cosmosNebulae = Math.max(
     0,
@@ -648,11 +659,19 @@ export function getAtmospherePhase(z: number): AtmospherePhase {
   );
   const cosmosGalaxies = Math.max(
     0,
-    Math.min(1, smoothstep01(0.894, 0.918, u) * (1 - smoothstep01(0.974, 0.996, u)))
+    Math.min(1, smoothstep01(0.894, 0.918, u) * (1 - smoothstep01(0.954, 0.980, u)))
+  );
+
+  // Rosy Cherry-Blossom Sunrise Rebirth Bridge right after Station 13 Galaxies wrapping seamlessly into Station 01!
+  const sakuraSunriseLate = smoothstep01(0.954, 0.982, u);
+  const sakuraSunriseEarly = 1 - smoothstep01(0.018, 0.064, u);
+  const sakuraSunriseFactor = Math.max(
+    0,
+    Math.min(1, Math.max(sakuraSunriseLate, sakuraSunriseEarly))
   );
 
   const duskEarly = 1 - smoothstep01(0.075, 0.145, u);
-  const duskLate = smoothstep01(0.976, 1.0, u);
+  const duskLate = smoothstep01(0.960, 0.992, u);
   const duskFactor = Math.max(
     0,
     Math.min(1, Math.max(duskEarly, duskLate) * (1 - dawnFactor) * (1 - cosmosFactor))
@@ -661,7 +680,13 @@ export function getAtmospherePhase(z: number): AtmospherePhase {
     0,
     Math.min(
       1,
-      1 - dawnFactor - duskFactor * 0.65 - autumnFactor * 0.45 - glacierFactor * 0.35 - cosmosFactor * 0.4
+      1 -
+        dawnFactor -
+        sakuraSunriseFactor * 0.75 -
+        duskFactor * 0.65 -
+        autumnFactor * 0.45 -
+        glacierFactor * 0.35 -
+        cosmosFactor * 0.4
     )
   );
 
@@ -680,10 +705,11 @@ export function getAtmospherePhase(z: number): AtmospherePhase {
   fogG = fogG * (1 - glacierFactor) + 0.056 * glacierFactor;
   fogB = fogB * (1 - glacierFactor) + 0.092 * glacierFactor;
 
-  // Warm golden-crimson sunset horizon mist
-  fogR = fogR * (1 - dawnFactor) + 0.245 * dawnFactor;
-  fogG = fogG * (1 - dawnFactor) + 0.098 * dawnFactor;
-  fogB = fogB * (1 - dawnFactor) + 0.068 * dawnFactor;
+  // Warm golden-crimson sunset horizon mist (deepening as the sun sinks toward the horizon)
+  const sunsetSink = getSunsetHorizonProgress(z);
+  fogR = fogR * (1 - dawnFactor) + (0.245 - sunsetSink * 0.085) * dawnFactor;
+  fogG = fogG * (1 - dawnFactor) + (0.098 - sunsetSink * 0.042) * dawnFactor;
+  fogB = fogB * (1 - dawnFactor) + (0.068 + sunsetSink * 0.018) * dawnFactor;
 
   // Ultra-clear deep-space obsidian cosmic horizon (subtle station tint: warm plum in Nebulae, midnight indigo in Meteors)
   const cosR = 0.005 + cosmosNebulae * 0.008;
@@ -693,7 +719,25 @@ export function getAtmospherePhase(z: number): AtmospherePhase {
   fogG = fogG * (1 - cosmosFactor) + cosG * cosmosFactor;
   fogB = fogB * (1 - cosmosFactor) + cosB * cosmosFactor;
 
-  const starVisibility = Math.min(1.0, Math.max(0.02, 1 - dawnFactor * 0.96 + cosmosFactor * 0.45));
+  // Soft blush-rose & pastel sakura morning mist during the Sakura Sunrise Rebirth bridge (Station 13 -> Station 01)
+  fogR = fogR * (1 - sakuraSunriseFactor) + 0.195 * sakuraSunriseFactor;
+  fogG = fogG * (1 - sakuraSunriseFactor) + 0.108 * sakuraSunriseFactor;
+  fogB = fogB * (1 - sakuraSunriseFactor) + 0.145 * sakuraSunriseFactor;
+
+  // Stars begin emerging as the sunset sinks below the horizon and soften delicately into morning pastel twilight at Sakura Sunrise
+  const lateSunsetStarReveal = smoothstep01(0.68, 1.0, sunsetSink) * dawnFactor * 0.55;
+  const starVisibility = Math.min(
+    1.0,
+    Math.max(
+      0.02,
+      1 -
+        dawnFactor * 0.96 -
+        sakuraSunriseFactor * 0.68 +
+        lateSunsetStarReveal +
+        cosmosFactor * 0.55 +
+        cosmosStars * 0.35
+    )
+  );
 
   return {
     duskFactor,
@@ -701,6 +745,7 @@ export function getAtmospherePhase(z: number): AtmospherePhase {
     autumnFactor,
     glacierFactor,
     dawnFactor,
+    sakuraSunriseFactor,
     cosmosFactor,
     cosmosPlanets,
     cosmosStars,

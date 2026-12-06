@@ -1131,6 +1131,7 @@ export function createRowboatWithTraveler(
     traceRightMesh: THREE.Mesh;
     sleighTraceLeftAnchor: THREE.Vector3;
     sleighTraceRightAnchor: THREE.Vector3;
+    breathMat: THREE.ShaderMaterial;
     side: -1 | 1;
     phaseOffset: number;
   }
@@ -1377,6 +1378,62 @@ export function createRowboatWithTraveler(
     muzzle.position.set(0, -0.08, -0.40);
     headPivot.add(muzzle);
 
+    // Rhythmic warm frost-breath vapor plumes puffing from both nostrils in the sub-zero alpine air!
+    const breathMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPulse: { value: 0.5 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uPulse;
+        varying vec2 vUv;
+        void main() {
+          // vUv.y = 0 at nostril -> 1 at expanding vapor tip
+          float along = vUv.y;
+          float radial = abs(vUv.x - 0.5) * 2.0;
+          float coneWidth = mix(0.22, 0.98, pow(along, 0.65));
+          if (radial > coneWidth) discard;
+          float rNorm = radial / max(0.001, coneWidth);
+          float billow = 0.65 + 0.35 * sin(along * 11.0 - uTime * 6.5 + rNorm * 3.2);
+          float env = smoothstep(0.0, 0.22, along) * (1.0 - smoothstep(0.38, 1.0, along));
+          float radialFade = exp(-rNorm * rNorm * 2.8) * (1.0 - rNorm * rNorm);
+          float alpha = env * radialFade * billow * (0.14 + 0.34 * uPulse);
+          if (alpha < 0.004) discard;
+          // Warm lantern-lit golden-ivory frost mist near nostrils cooling into moonlit ice-blue vapor
+          vec3 col = mix(vec3(0.96, 0.86, 0.72), vec3(0.74, 0.88, 1.0), along);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const breathGeo = new THREE.PlaneGeometry(0.28, 0.52);
+    breathGeo.translate(0, 0.26, 0);
+    for (const ns of [-1, 1] as const) {
+      const plumeH = new THREE.Mesh(breathGeo, breathMat);
+      plumeH.position.set(ns * 0.036, -0.095, -0.44);
+      plumeH.rotation.x = -Math.PI * 0.44;
+      plumeH.rotation.z = -ns * 0.26;
+      headPivot.add(plumeH);
+
+      const plumeV = new THREE.Mesh(breathGeo, breathMat);
+      plumeV.position.set(ns * 0.036, -0.095, -0.44);
+      plumeV.rotation.x = -Math.PI * 0.44;
+      plumeV.rotation.y = Math.PI * 0.5;
+      plumeV.rotation.z = -ns * 0.26;
+      headPivot.add(plumeV);
+    }
+
     for (const es of [-1, 1] as const) {
       const eye = new THREE.Mesh(
         new THREE.SphereGeometry(0.022, 8, 6),
@@ -1532,6 +1589,7 @@ export function createRowboatWithTraveler(
       traceRightMesh,
       sleighTraceLeftAnchor: new THREE.Vector3(side * 0.84 - 0.26, 0.50, -2.18),
       sleighTraceRightAnchor: new THREE.Vector3(side * 0.84 + 0.26, 0.50, -2.18),
+      breathMat,
       side,
       phaseOffset,
     };
@@ -2143,6 +2201,11 @@ export function createRowboatWithTraveler(
         deer.headPivot.rotation.x = 0.06 - Math.sin(gPhase - 0.8) * 0.08;
         deer.headPivot.rotation.y = Math.sin(elapsed * 0.75 + r * 1.9) * 0.09;
         deer.tailMesh.rotation.z = Math.sin(gPhase * 2.0) * 0.14;
+        deer.breathMat.uniforms.uTime.value = elapsed + r * 1.7;
+        deer.breathMat.uniforms.uPulse.value = Math.pow(
+          0.5 + 0.5 * Math.sin(gPhase - 0.35),
+          1.6
+        );
 
         // Articulated 4-leg gallop kinematics (front pair reaches together with slight lead; hind pair drives!)
         for (let l = 0; l < deer.legs.length; l++) {

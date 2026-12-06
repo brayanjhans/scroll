@@ -7,6 +7,7 @@ import {
   SONG_TOTAL_STEPS,
   STEPS_PER_BAR,
   STEP_DURATION_SEC,
+  computeBiomeMusicMix,
   getSongEventsForStep,
   midiToFreq,
 } from './songScore';
@@ -27,7 +28,7 @@ test('song score defines a complete 32-bar harmonic progression with valid timin
   assert.equal(SONG_HARMONY[31].name, 'Dmaj9', 'song should resolve cleanly home to Dmaj9');
 });
 
-test('getSongEventsForStep wraps seamlessly and schedules piano, pad, guzheng, and flute layers', () => {
+test('getSongEventsForStep wraps seamlessly and schedules all 7 biome-adaptive instrument layers', () => {
   const bar0 = getSongEventsForStep(0);
   const bar0Wrapped = getSongEventsForStep(SONG_TOTAL_STEPS);
   assert.deepEqual(bar0, bar0Wrapped, 'song should loop seamlessly after 256 steps');
@@ -37,7 +38,7 @@ test('getSongEventsForStep wraps seamlessly and schedules piano, pad, guzheng, a
     const events = getSongEventsForStep(step);
     for (const ev of events) {
       instrumentsSeen.add(ev.instrument);
-      assert.ok(ev.midi >= 30 && ev.midi <= 96, `midi ${ev.midi} should be in acoustic range`);
+      assert.ok(ev.midi >= 30 && ev.midi <= 98, `midi ${ev.midi} should be in acoustic range`);
       assert.ok(ev.velocity > 0 && ev.velocity <= 1, 'velocity must stay bounded in (0, 1]');
       assert.ok(ev.durationSteps > 0, 'duration must be positive');
     }
@@ -47,4 +48,56 @@ test('getSongEventsForStep wraps seamlessly and schedules piano, pad, guzheng, a
   assert.ok(instrumentsSeen.has('pad'), 'warm string pad layer should be scheduled');
   assert.ok(instrumentsSeen.has('guzheng'), 'guzheng harp layer should be scheduled');
   assert.ok(instrumentsSeen.has('flute'), 'bamboo flute melody should be scheduled');
+  assert.ok(instrumentsSeen.has('celesta'), 'winter/starlight celesta layer should be scheduled');
+  assert.ok(instrumentsSeen.has('cello'), 'warm autumn/sunset cello layer should be scheduled');
+  assert.ok(instrumentsSeen.has('cosmicSynth'), 'deep-space cosmic synth layer should be scheduled');
+});
+
+test('computeBiomeMusicMix evolves instrumentation distinctively and smoothly across every biome', () => {
+  const zero = {
+    autumnFactor: 0,
+    glacierFactor: 0,
+    sunsetFactor: 0,
+    cosmosFactor: 0,
+    cosmosStars: 0,
+    cosmosNebulae: 0,
+    cosmosMeteors: 0,
+    cosmosGalaxies: 0,
+    sakuraSunriseFactor: 0,
+  };
+
+  const oriental = computeBiomeMusicMix(zero);
+  const autumn = computeBiomeMusicMix({ ...zero, autumnFactor: 1 });
+  const glacier = computeBiomeMusicMix({ ...zero, glacierFactor: 1 });
+  const sunset = computeBiomeMusicMix({ ...zero, sunsetFactor: 1 });
+  const cosmos = computeBiomeMusicMix({ ...zero, cosmosFactor: 1, cosmosGalaxies: 1 });
+  const sakuraRebirth = computeBiomeMusicMix({ ...zero, sakuraSunriseFactor: 1 });
+
+  // Stations 01..05: Oriental Piano + Guzheng + Flute lead
+  assert.ok(oriental.guzheng > 0.9 && oriental.flute > 0.9 && oriental.cosmicSynth < 0.05);
+
+  // Station 06: Autumn brings warm bowed Cello + soaring Flute
+  assert.ok(autumn.cello > 1.0 && autumn.flute > 1.0 && autumn.celesta < 0.05);
+
+  // Station 07: Glacier transforms into crystalline Celesta + sleigh bells, receding Guzheng/Flute
+  assert.ok(glacier.celesta > 1.0 && glacier.sleighBells > 0.9 && glacier.guzheng < 0.15);
+
+  // Station 08: Sunset Lagoon swells with warm Cello + lush Pad
+  assert.ok(sunset.cello > 1.1 && sunset.pad > 1.0);
+
+  // Stations 09..13: Deep space shifts to Cosmic Synth + vast reverb, pulling back Guzheng/Flute
+  assert.ok(
+    cosmos.cosmicSynth > 1.1 &&
+      cosmos.reverbWet > oriental.reverbWet + 0.25 &&
+      cosmos.guzheng < 0.1 &&
+      cosmos.flute < 0.1
+  );
+
+  // Sakura Sunrise Rebirth: Full joyous Piano + Guzheng + Flute + morning-dew Celesta + Fūrin wind chimes
+  assert.ok(
+    sakuraRebirth.piano > 1.0 &&
+      sakuraRebirth.guzheng > 1.0 &&
+      sakuraRebirth.celesta > 0.65 &&
+      sakuraRebirth.windChimes > 0.9
+  );
 });

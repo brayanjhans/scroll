@@ -12,7 +12,14 @@ export const SONG_BARS = 32;
 export const SONG_TOTAL_STEPS = SONG_BARS * STEPS_PER_BAR; // 256 steps (~103.8s full song cycle)
 export const STEP_DURATION_SEC = 60 / SONG_BPM / 2; // ~0.4054s per 8th note
 
-export type SongInstrument = 'piano' | 'guzheng' | 'flute' | 'pad';
+export type SongInstrument =
+  | 'piano'
+  | 'guzheng'
+  | 'flute'
+  | 'pad'
+  | 'celesta'
+  | 'cello'
+  | 'cosmicSynth';
 
 export interface SongNoteEvent {
   instrument: SongInstrument;
@@ -20,6 +27,149 @@ export interface SongNoteEvent {
   durationSteps: number;
   velocity: number; // 0..1
   pan?: number; // -1..1 stereo placement
+}
+
+export interface BiomeAudioFactors {
+  autumnFactor: number;
+  glacierFactor: number;
+  sunsetFactor: number;
+  cosmosFactor: number;
+  cosmosStars: number;
+  cosmosNebulae: number;
+  cosmosMeteors: number;
+  cosmosGalaxies: number;
+  sakuraSunriseFactor: number;
+}
+
+export interface BiomeMusicMix {
+  piano: number;
+  guzheng: number;
+  flute: number;
+  pad: number;
+  celesta: number;
+  cello: number;
+  cosmicSynth: number;
+  reverbWet: number;
+  sleighBells: number;
+  windChimes: number;
+}
+
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+/**
+ * Pure biome-to-orchestration mixer that smoothly evolves instruments across the 13 stations
+ * + Sakura Sunrise Rebirth bridge:
+ * - Stations 01..05 (Oriental Headwaters / Gorge / Sanctuary): Felt Piano + Guzheng + Bamboo Flute
+ * - Station 06 (Autumn Momiji): Lyrical Bamboo Flute + warm expressive Cello + Guzheng
+ * - Station 07 (Glacial Sled): Crystalline Winter Celesta + lush Strings Pad + subtle sleigh bells
+ * - Station 08 (Sunset Lagoon): Deep warm Cello + golden-hour Pad + Felt Piano
+ * - Stations 09..13 (Cosmic Lake & Deep Space): Ethereal Cosmic Synth + long-reverb Piano + starry Celesta
+ * - Sakura Sunrise Rebirth (end 13 -> 01): Radiant Piano + Guzheng + Flute + morning-dew Celesta + Fūrin chimes
+ */
+export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix {
+  const autumn = clamp01(factors.autumnFactor);
+  const glacier = clamp01(factors.glacierFactor);
+  const sunset = clamp01(factors.sunsetFactor);
+  const cosmos = clamp01(factors.cosmosFactor);
+  const stars = clamp01(factors.cosmosStars);
+  const nebulae = clamp01(factors.cosmosNebulae);
+  const meteors = clamp01(factors.cosmosMeteors);
+  const galaxies = clamp01(factors.cosmosGalaxies);
+  const sakura = clamp01(factors.sakuraSunriseFactor);
+
+  // Remaining weight defaults to the signature moonlit oriental river ensemble (Stations 01..05)
+  const specialPeak = Math.max(autumn, glacier, sunset, cosmos, sakura);
+  const oriental = clamp01(1 - specialPeak);
+  const totalW = Math.max(0.0001, oriental + autumn + glacier + sunset + cosmos + sakura);
+
+  const wOri = oriental / totalW;
+  const wAut = autumn / totalW;
+  const wGla = glacier / totalW;
+  const wSun = sunset / totalW;
+  const wCos = cosmos / totalW;
+  const wSak = sakura / totalW;
+
+  const cosmosSparkle = Math.max(stars, meteors);
+  const cosmosGrand = Math.max(nebulae, galaxies);
+
+  const piano =
+    wOri * 1.0 +
+    wAut * 0.88 +
+    wGla * 0.72 +
+    wSun * 1.04 +
+    wCos * 0.80 +
+    wSak * 1.08;
+
+  const guzheng =
+    wOri * 1.02 +
+    wAut * 0.74 +
+    wGla * 0.08 +
+    wSun * 0.30 +
+    wCos * 0.04 +
+    wSak * 1.12;
+
+  const flute =
+    wOri * 1.0 +
+    wAut * 1.14 +
+    wGla * 0.14 +
+    wSun * 0.46 +
+    wCos * 0.04 +
+    wSak * 1.06;
+
+  const pad =
+    wOri * 0.72 +
+    wAut * 0.88 +
+    wGla * 1.10 +
+    wSun * 1.14 +
+    wCos * 0.86 +
+    wSak * 0.86;
+
+  const celesta =
+    wOri * 0.06 +
+    wAut * 0.0 +
+    wGla * 1.18 +
+    wSun * 0.04 +
+    wCos * (0.58 + cosmosSparkle * 0.48) +
+    wSak * 0.74;
+
+  const cello =
+    wOri * 0.14 +
+    wAut * 1.08 +
+    wGla * 0.40 +
+    wSun * 1.22 +
+    wCos * (0.20 + galaxies * 0.24) +
+    wSak * 0.32;
+
+  const cosmicSynth =
+    wOri * 0.0 +
+    wAut * 0.0 +
+    wGla * 0.16 +
+    wSun * 0.08 +
+    wCos * (1.12 + cosmosGrand * 0.20) +
+    wSak * 0.18;
+
+  const reverbWet =
+    wOri * 0.46 +
+    wAut * 0.54 +
+    wGla * 0.62 +
+    wSun * 0.58 +
+    wCos * 0.76 +
+    wSak * 0.54;
+
+  return {
+    piano,
+    guzheng,
+    flute,
+    pad,
+    celesta,
+    cello,
+    cosmicSynth,
+    reverbWet,
+    sleighBells: glacier,
+    windChimes: sakura,
+  };
 }
 
 export interface BarHarmony {
@@ -373,6 +523,72 @@ export function getSongEventsForStep(rawStep: number): SongNoteEvent[] {
         pan: -0.14,
       });
     }
+  }
+
+  // 5. Crystalline Winter / Dawn / Starlight Celesta (high-register glistening bell tones)
+  if (stepInBar === 0 || stepInBar === 2 || stepInBar === 4 || stepInBar === 6 || (stepInBar === 7 && barIndex % 2 === 1)) {
+    const baseArp = harmony.arpeggioMidis[stepInBar];
+    // Transpose into sparkling high register (C5..D6)
+    const celestaMidi = baseArp < 60 ? baseArp + 24 : baseArp + 12;
+    events.push({
+      instrument: 'celesta',
+      midi: celestaMidi,
+      durationSteps: stepInBar === 0 || stepInBar === 4 ? 4.2 : 2.8,
+      velocity: stepInBar === 0 ? 0.54 : stepInBar === 4 ? 0.48 : 0.38,
+      pan: -0.35 + (stepInBar / 7) * 0.70,
+    });
+  }
+
+  // 6. Warm Expressive Bowed Cello (Autumn & Golden Sunset emotional voice)
+  if (stepInBar === 0) {
+    events.push({
+      instrument: 'cello',
+      midi: harmony.bassMidi + 12, // Rich tenor-bass octave (B2..A3)
+      durationSteps: 4.1,
+      velocity: 0.64,
+      pan: -0.22,
+    });
+  } else if (stepInBar === 4) {
+    // Lyrical upper-chord passing tone (5th or 3rd of bar harmony)
+    const celloMel = harmony.padMidis[barIndex % 2 === 0 ? 1 : 2] - (barIndex % 2 === 0 ? 0 : 12);
+    events.push({
+      instrument: 'cello',
+      midi: Math.max(43, Math.min(62, celloMel)),
+      durationSteps: 4.1,
+      velocity: 0.58,
+      pan: -0.18,
+    });
+  }
+
+  // 7. Ethereal Deep-Space Cosmic Synth (vast shimmering celestial swells & stardust fifths)
+  if (stepInBar === 0) {
+    // Shimmering open-fifth & ninth celestial pad voice
+    const rootHigh = harmony.padMidis[0] + 12;
+    const upperColor = harmony.padMidis[harmony.padMidis.length - 1] + 12;
+    events.push({
+      instrument: 'cosmicSynth',
+      midi: rootHigh,
+      durationSteps: 8.4,
+      velocity: 0.44,
+      pan: -0.36,
+    });
+    events.push({
+      instrument: 'cosmicSynth',
+      midi: upperColor,
+      durationSteps: 8.4,
+      velocity: 0.36,
+      pan: 0.36,
+    });
+  } else if (stepInBar === 3 || stepInBar === 6) {
+    // Slow floating stardust harmonic pulse
+    const starMidi = harmony.arpeggioMidis[stepInBar] + 12;
+    events.push({
+      instrument: 'cosmicSynth',
+      midi: starMidi,
+      durationSteps: 4.8,
+      velocity: 0.30,
+      pan: stepInBar === 3 ? -0.45 : 0.45,
+    });
   }
 
   return events;

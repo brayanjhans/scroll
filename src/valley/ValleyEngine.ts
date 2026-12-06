@@ -13,6 +13,7 @@ import {
   getAtmospherePhase,
   getLakeBasinFactor,
   getPathCenterX,
+  getSunsetHorizonProgress,
   getTempleProximity,
   getValleyHeight,
   getWaterSurfaceY,
@@ -96,6 +97,7 @@ function createSkyBackdrop(): THREE.Mesh {
       uTime: { value: 0 },
       uMoonDir: { value: MOON_DIR.clone() },
       uDawnFactor: { value: 0 },
+      uSunsetProgress: { value: 0 },
       uDuskFactor: { value: 0.6 },
       uAutumnFactor: { value: 0 },
       uGlacierFactor: { value: 0 },
@@ -103,6 +105,7 @@ function createSkyBackdrop(): THREE.Mesh {
       uCosmosStars: { value: 0 },
       uCosmosNebulae: { value: 0 },
       uCosmosGalaxies: { value: 0 },
+      uSakuraSunrise: { value: 0 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -115,6 +118,7 @@ function createSkyBackdrop(): THREE.Mesh {
       uniform float uTime;
       uniform vec3 uMoonDir;
       uniform float uDawnFactor;
+      uniform float uSunsetProgress;
       uniform float uDuskFactor;
       uniform float uAutumnFactor;
       uniform float uGlacierFactor;
@@ -122,6 +126,7 @@ function createSkyBackdrop(): THREE.Mesh {
       uniform float uCosmosStars;
       uniform float uCosmosNebulae;
       uniform float uCosmosGalaxies;
+      uniform float uSakuraSunrise;
       varying vec3 vDir;
 
       float hash(vec2 p) {
@@ -171,36 +176,48 @@ function createSkyBackdrop(): THREE.Mesh {
         vec3 dir = normalize(vDir);
         float elev = clamp(dir.y, 0.0, 1.0);
 
-        // Dynamic 9-biome atmospheric sky gradient: Dusk -> Midnight -> Autumn Plum -> Glacier Arctic -> Golden-Crimson Sunset -> Obsidian Deep Space!
+        // Dynamic atmospheric sky gradient: Dusk -> Midnight -> Autumn Plum -> Glacier Arctic -> Golden Sunset -> Deep Space -> Pastel Sakura Sunrise Rebirth!
         vec3 zenith = mix(vec3(0.003, 0.005, 0.014), vec3(0.055, 0.032, 0.112), uDawnFactor);
         zenith = mix(zenith, vec3(0.014, 0.007, 0.022), uAutumnFactor * 0.65);
         zenith = mix(zenith, vec3(0.004, 0.010, 0.024), uGlacierFactor * 0.6);
         zenith = mix(zenith, vec3(0.001, 0.002, 0.006), uCosmosFactor);
+        zenith = mix(zenith, vec3(0.082, 0.068, 0.168), uSakuraSunrise);
 
-        vec3 midNight = mix(vec3(0.009, 0.016, 0.036), vec3(0.24, 0.088, 0.125), uDawnFactor);
+        vec3 midNight = mix(vec3(0.009, 0.016, 0.036), mix(vec3(0.24, 0.088, 0.125), vec3(0.11, 0.042, 0.095), uSunsetProgress * 0.72), uDawnFactor);
         midNight = mix(midNight, vec3(0.055, 0.022, 0.052), uAutumnFactor * 0.72);
         midNight = mix(midNight, vec3(0.014, 0.034, 0.062), uGlacierFactor * 0.68);
         midNight = mix(midNight, vec3(0.003, 0.005, 0.014), uCosmosFactor);
+        midNight = mix(midNight, vec3(0.36, 0.19, 0.31), uSakuraSunrise);
 
         vec3 duskHorizon = vec3(0.038, 0.048, 0.102);
         vec3 nightHorizon = vec3(0.022, 0.037, 0.068);
-        // Deep cinematic golden-crimson sunset horizon (rich warm sunset colors without white-out glare!)
-        vec3 sunsetHorizon = vec3(0.54, 0.18, 0.075);
+        // Deep cinematic golden-crimson sunset horizon deepening into twilight crimson-amber as the sun sinks below the horizon!
+        vec3 sunsetHorizon = mix(vec3(0.54, 0.18, 0.075), vec3(0.34, 0.095, 0.065), uSunsetProgress * 0.68);
         vec3 horizon = mix(mix(nightHorizon, duskHorizon, uDuskFactor), sunsetHorizon, uDawnFactor);
         horizon = mix(horizon, vec3(0.145, 0.055, 0.095), uAutumnFactor * 0.78);
         horizon = mix(horizon, vec3(0.042, 0.088, 0.145), uGlacierFactor * 0.78);
         horizon = mix(horizon, vec3(0.006, 0.009, 0.022), uCosmosFactor);
+        horizon = mix(horizon, vec3(0.86, 0.45, 0.52), uSakuraSunrise);
 
-        vec3 airglow = mix(vec3(0.012, 0.026, 0.032), vec3(0.18, 0.068, 0.028), uDawnFactor) * (1.0 - uCosmosFactor * 0.85) * exp(-pow((elev - 0.14) * 4.6, 2.0));
+        vec3 airglow = mix(vec3(0.012, 0.026, 0.032), vec3(0.18, 0.068, 0.028), uDawnFactor);
+        airglow = mix(airglow, vec3(0.28, 0.13, 0.17), uSakuraSunrise);
+        airglow *= (1.0 - uCosmosFactor * 0.85) * exp(-pow((elev - 0.14) * 4.6, 2.0));
 
-        vec3 col = mix(horizon, midNight, smoothstep(0.02, 0.42 + uDawnFactor * 0.12, elev));
-        col = mix(col, zenith, smoothstep(0.36 + uDawnFactor * 0.10, 0.86, elev));
+        vec3 col = mix(horizon, midNight, smoothstep(0.02, 0.42 + uDawnFactor * 0.12 + uSakuraSunrise * 0.10, elev));
+        col = mix(col, zenith, smoothstep(0.36 + uDawnFactor * 0.10 + uSakuraSunrise * 0.08, 0.86, elev));
         col += airglow;
-        // Warm golden-amber & vermilion sunset atmospheric Mie scattering centered directly on the Giant Setting Sun
-        vec3 sunsetSunDir = normalize(vec3(0.03, 0.165, -0.986));
+        // Warm golden-amber & vermilion sunset atmospheric Mie scattering following the sinking Setting Sun!
+        float sunElevSky = mix(0.172, -0.028, uSunsetProgress);
+        vec3 sunsetSunDir = normalize(vec3(0.03, sunElevSky, -0.986));
         float sunsetDot = max(0.0, dot(dir, sunsetSunDir));
         float sunsetGlow = (pow(sunsetDot, 3.2) * 0.24 + pow(sunsetDot, 12.0) * 0.22 + pow(sunsetDot, 36.0) * 0.14) * uDawnFactor * (1.0 - uCosmosFactor);
         col += mix(vec3(0.84, 0.30, 0.09), vec3(0.96, 0.56, 0.18), pow(sunsetDot, 8.0)) * sunsetGlow * smoothstep(-0.02, 0.28, elev);
+
+        // Soft pastel rose-peach & pearl-gold sunrise bloom illuminating the Sakura Rebirth bridge ahead!
+        vec3 sakuraSunDir = normalize(vec3(0.04, 0.13, -0.988));
+        float sakuraSunDot = max(0.0, dot(dir, sakuraSunDir));
+        float sakuraBloom = (pow(sakuraSunDot, 3.0) * 0.28 + pow(sakuraSunDot, 11.0) * 0.26 + pow(sakuraSunDot, 40.0) * 0.24) * uSakuraSunrise;
+        col += mix(vec3(0.96, 0.52, 0.58), vec3(1.0, 0.86, 0.78), pow(sakuraSunDot, 7.0)) * sakuraBloom * smoothstep(-0.02, 0.30, elev);
 
         // Authentic craggy alpine horizon ridges (opening lower in the Cosmic Observatory for an infinite universe vista!)
         float az = atan(dir.x, dir.z);
@@ -208,10 +225,10 @@ function createSkyBackdrop(): THREE.Mesh {
         float farRidge = (0.032 + ridgedMountain(az, 3.1) * 0.072) * ridgeOpen;
         float nearRidge = (0.008 + ridgedMountain(az + 1.4, 8.7) * 0.044) * ridgeOpen;
 
-        // Physically-accurate lunar atmospheric Rayleigh + Mie forward scattering & faint 22-deg ice halo (softened in sunset & deep space)
+        // Physically-accurate lunar atmospheric Rayleigh + Mie forward scattering & faint 22-deg ice halo (softened in sunset, deep space & sakura sunrise)
         float moonDot = max(0.0, dot(dir, uMoonDir));
         float moonAngle = acos(clamp(dot(dir, uMoonDir), -1.0, 1.0));
-        float lunarVis = (1.0 - uCosmosFactor * 0.90) * (1.0 - uDawnFactor * 0.96);
+        float lunarVis = (1.0 - uCosmosFactor * 0.90) * (1.0 - uDawnFactor * 0.96) * (1.0 - uSakuraSunrise * 0.86);
         float wideScatter = pow(moonDot, 5.5) * 0.075 * lunarVis;
         float innerAureole = (pow(moonDot, 42.0) * 0.16 + pow(moonDot, 160.0) * 0.22) * lunarVis;
         float iceRing22 = exp(-pow((moonAngle - 0.38) * 26.0, 2.0)) * 0.024 * smoothstep(0.04, 0.20, elev) * lunarVis;
@@ -238,7 +255,7 @@ function createSkyBackdrop(): THREE.Mesh {
         vec3 coreWarm = mix(vec3(0.145, 0.130, 0.118), vec3(0.38, 0.30, 0.22), clamp(uCosmosFactor * 0.55 + uCosmosStars * 0.65 + uCosmosGalaxies * 0.45, 0.0, 1.0));
         vec3 armCool = mix(vec3(0.056, 0.082, 0.148), vec3(0.12, 0.18, 0.34), clamp(uCosmosFactor * 0.55 + uCosmosStars * 0.65 + uCosmosGalaxies * 0.45, 0.0, 1.0));
         vec3 mwColor = mix(armCool, coreWarm, smoothstep(0.32, 0.80, starClouds) * exp(-galLat * galLat * 18.0));
-        float mwStrength = bandEnvelope * moonWashout * (0.40 + 0.60 * starClouds) * (1.0 - darkRift * 0.78) * (1.0 - uDawnFactor * 0.92);
+        float mwStrength = bandEnvelope * moonWashout * (0.40 + 0.60 * starClouds) * (1.0 - darkRift * 0.78) * (1.0 - uDawnFactor * 0.92) * (1.0 - uSakuraSunrise * 0.92);
         float mwCosmosBoost = uCosmosFactor * 0.45 + uCosmosStars * 1.15 + uCosmosGalaxies * 0.65;
         col += mwColor * mwStrength * (0.86 + mwCosmosBoost);
 
@@ -283,13 +300,13 @@ function createSkyBackdrop(): THREE.Mesh {
           vec3 auroraCol = mix(auroraEmerald, auroraTeal, smoothstep(0.14, 0.56, altitudeT));
           auroraCol = mix(auroraCol, auroraViolet, smoothstep(0.50, 0.95, altitudeT));
 
-          float auroraMoonFade = smoothstep(0.965, 0.72, moonDot) * (1.0 - uDawnFactor * 0.88) * (1.0 - uCosmosFactor * 0.92);
+          float auroraMoonFade = smoothstep(0.965, 0.72, moonDot) * (1.0 - uDawnFactor * 0.88) * (1.0 - uCosmosFactor * 0.92) * (1.0 - uSakuraSunrise * 0.92);
           float glacierBoost = 1.0 + uGlacierFactor * 0.78;
           float auroraStrength = combinedRibbon * (rays * fineCurtains + lowerEdgeBoost) * elevMask * auroraMoonFade * glacierBoost * 0.42;
           col += auroraCol * auroraStrength;
         }
 
-        // --- LAYERED VOLUMETRIC NOCTURNAL & DAWN CLOUD DECKS (clearing smoothly in Cosmic Station!) ---
+        // --- LAYERED VOLUMETRIC NOCTURNAL, SUNSET & SAKURA SUNRISE CLOUD DECKS (clearing smoothly in Cosmic Station!) ---
         if (dir.y > 0.015 && uCosmosFactor < 0.96) {
           vec2 cloudUv = dir.xz / (dir.y + 0.24);
           vec2 driftA = vec2(uTime * 0.0062, uTime * 0.0024);
@@ -303,34 +320,50 @@ function createSkyBackdrop(): THREE.Mesh {
 
           float silverLining = pow(moonDot, 4.0) * 0.85 + pow(moonDot, 16.0) * 1.15;
           float dawnEdge = pow(max(0.0, dot(dir, sunsetSunDir)), 2.4) * uDawnFactor;
+          float sakuraEdge = pow(sakuraSunDot, 2.2) * uSakuraSunrise;
           vec3 darkCloud = mix(vec3(0.012, 0.019, 0.034), vec3(0.22, 0.095, 0.090), uDawnFactor);
           darkCloud = mix(darkCloud, vec3(0.06, 0.028, 0.058), uAutumnFactor * 0.65);
-          vec3 moonlitCloud = vec3(0.19, 0.26, 0.39) * (0.20 + silverLining) * (1.0 - uDawnFactor * 0.85);
+          darkCloud = mix(darkCloud, vec3(0.26, 0.15, 0.23), uSakuraSunrise);
+          vec3 moonlitCloud = vec3(0.19, 0.26, 0.39) * (0.20 + silverLining) * (1.0 - uDawnFactor * 0.85) * (1.0 - uSakuraSunrise * 0.85);
           vec3 dawnLitCloud = mix(vec3(0.82, 0.34, 0.14), vec3(1.0, 0.68, 0.26), dawnEdge) * (0.32 + dawnEdge * 1.15) * uDawnFactor;
-          vec3 cloudCol = darkCloud + moonlitCloud + dawnLitCloud;
+          vec3 sakuraLitCloud = mix(vec3(0.86, 0.48, 0.56), vec3(1.0, 0.84, 0.78), sakuraEdge) * (0.34 + sakuraEdge * 0.88) * uSakuraSunrise;
+          vec3 cloudCol = darkCloud + moonlitCloud + dawnLitCloud + sakuraLitCloud;
 
           float cloudCover = clamp(cirrusMask * 0.44 + cumulusMask * 0.52, 0.0, 0.74) * (1.0 - uCosmosFactor);
           col = mix(col, cloudCol, cloudCover);
         }
 
-        // Far misty alpine mountain range with delicate moonlit or golden-sunset ridge rim
-        float farMask = 1.0 - smoothstep(farRidge - 0.003, farRidge + 0.005, dir.y);
-        float farRim = smoothstep(farRidge - 0.014, farRidge, dir.y) * farMask;
-        vec3 nightFarMtn = mix(vec3(0.012, 0.020, 0.038), vec3(0.022, 0.036, 0.064), smoothstep(-0.02, farRidge, dir.y));
-        vec3 sunsetFarMtn = mix(vec3(0.18, 0.072, 0.065), vec3(0.36, 0.14, 0.085), smoothstep(-0.02, farRidge, dir.y))
-          + vec3(0.42, 0.16, 0.06) * pow(sunsetDot, 3.0);
+        // Far misty alpine mountain range with delicate moonlit, golden-sunset, or pastel Sakura Sunrise ridge rim
+        float sunCorridorOpen = 1.0 - pow(sunsetDot, 5.0) * uDawnFactor * 0.72;
+        float effFarRidge = farRidge * sunCorridorOpen;
+        float effNearRidge = nearRidge * sunCorridorOpen;
+        float farMask = 1.0 - smoothstep(effFarRidge - 0.008, effFarRidge + 0.012, dir.y);
+        float farRim = smoothstep(effFarRidge - 0.028, effFarRidge, dir.y) * farMask;
+        vec3 nightFarMtn = mix(vec3(0.012, 0.020, 0.038), vec3(0.022, 0.036, 0.064), smoothstep(-0.02, effFarRidge, dir.y));
+        vec3 sunsetFarMtn = mix(vec3(0.24, 0.090, 0.065), vec3(0.42, 0.16, 0.085), smoothstep(-0.02, effFarRidge, dir.y))
+          + vec3(0.32, 0.12, 0.05) * pow(sunsetDot, 3.0);
+        vec3 sakuraFarMtn = mix(vec3(0.18, 0.11, 0.18), vec3(0.34, 0.19, 0.27), smoothstep(-0.02, effFarRidge, dir.y))
+          + vec3(0.30, 0.16, 0.20) * pow(sakuraSunDot, 3.0);
         vec3 farMountainCol = mix(nightFarMtn, sunsetFarMtn, uDawnFactor);
+        farMountainCol = mix(farMountainCol, sakuraFarMtn, uSakuraSunrise);
         farMountainCol = mix(farMountainCol, vec3(0.005, 0.007, 0.016), uCosmosFactor);
-        vec3 rimLightCol = mix(vec3(0.055, 0.082, 0.135) * (0.35 + wideScatter * 8.0), vec3(0.96, 0.52, 0.18) * (0.55 + pow(sunsetDot, 2.0) * 1.4), uDawnFactor);
+        vec3 rimLightCol = mix(
+          vec3(0.055, 0.082, 0.135) * (0.35 + wideScatter * 8.0),
+          vec3(0.58, 0.26, 0.10) * (0.32 + pow(sunsetDot, 2.5) * 0.45),
+          uDawnFactor
+        );
+        rimLightCol = mix(rimLightCol, vec3(0.72, 0.40, 0.48) * (0.36 + pow(sakuraSunDot, 2.5) * 0.48), uSakuraSunrise);
         farMountainCol += rimLightCol * farRim;
         col = mix(col, farMountainCol, farMask * 0.94);
 
-        // Closer forested mountain foothills silhouetted against the warm sunset mist
-        float nearMask = 1.0 - smoothstep(nearRidge - 0.003, nearRidge + 0.004, dir.y);
-        float nearRim = smoothstep(nearRidge - 0.010, nearRidge, dir.y) * nearMask;
+        // Closer forested mountain foothills silhouetted against the warm sunset or rosy sunrise mist
+        float nearMask = 1.0 - smoothstep(effNearRidge - 0.006, effNearRidge + 0.008, dir.y);
+        float nearRim = smoothstep(effNearRidge - 0.018, effNearRidge, dir.y) * nearMask;
         vec3 nightNearMtn = vec3(0.008, 0.014, 0.026);
-        vec3 sunsetNearMtn = vec3(0.11, 0.048, 0.045) + vec3(0.24, 0.095, 0.04) * pow(sunsetDot, 3.5) + vec3(0.75, 0.36, 0.12) * nearRim * 0.55;
-        vec3 nearMountainCol = mix(mix(nightNearMtn, sunsetNearMtn, uDawnFactor), vec3(0.003, 0.005, 0.011), uCosmosFactor);
+        vec3 sunsetNearMtn = vec3(0.14, 0.058, 0.048) + vec3(0.22, 0.085, 0.04) * pow(sunsetDot, 3.5) + vec3(0.46, 0.20, 0.08) * nearRim * 0.35;
+        vec3 sakuraNearMtn = vec3(0.12, 0.072, 0.12) + vec3(0.22, 0.11, 0.15) * pow(sakuraSunDot, 3.2) + vec3(0.62, 0.34, 0.42) * nearRim * 0.38;
+        vec3 nearMountainCol = mix(mix(nightNearMtn, sunsetNearMtn, uDawnFactor), sakuraNearMtn, uSakuraSunrise);
+        nearMountainCol = mix(nearMountainCol, vec3(0.003, 0.005, 0.011), uCosmosFactor);
         col = mix(col, nearMountainCol, nearMask * 0.96);
 
         gl_FragColor = vec4(col, 1.0);
@@ -578,6 +611,7 @@ function createRealMoon(
   const moonMat = new THREE.ShaderMaterial({
     uniforms: {
       uMoonMap: { value: moonTexture },
+      uOpacity: { value: 1.0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -588,16 +622,18 @@ function createRealMoon(
     `,
     fragmentShader: `
       uniform sampler2D uMoonMap;
+      uniform float uOpacity;
       varying vec2 vUv;
 
       void main() {
+        if (uOpacity < 0.01) discard;
         vec2 p = (vUv - 0.5) * 2.0;
         float r = length(p);
         if (r > 0.90) discard;
 
         vec4 tex = texture2D(uMoonMap, vUv);
         float edgeMask = 1.0 - smoothstep(0.84, 0.895, r);
-        float alpha = tex.a * edgeMask;
+        float alpha = tex.a * edgeMask * uOpacity;
         if (alpha < 0.01) discard;
 
         // Reconstruct true 3D lunar hemisphere normal for authentic planetary volume
@@ -680,6 +716,7 @@ function createRealSunsetSun(
       uSunMap: { value: sunTexture },
       uOpacity: { value: 0 },
       uTime: { value: 0 },
+      uSunsetProgress: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -692,7 +729,50 @@ function createRealSunsetSun(
       uniform sampler2D uSunMap;
       uniform float uOpacity;
       uniform float uTime;
+      uniform float uSunsetProgress;
       varying vec2 vUv;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2D(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbmCloud(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise2D(p);
+          p = p * 2.12 + vec2(13.7, -7.3);
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      // Procedural distant bird silhouette with animated flapping wings
+      float birdSilhouette(vec2 uv, vec2 center, float scale, float flapPhase) {
+        vec2 q = (uv - center) / scale;
+        q.x /= 1.85;
+        float symX = abs(q.x);
+        if (symX > 1.05 || abs(q.y) > 0.85) return 0.0;
+        float flap = sin(flapPhase) * 0.34;
+        // Arched seagull/heron wing camber curve
+        float wingArch = sin(clamp(symX, 0.0, 1.0) * 2.55) * 0.22 + flap * pow(symX, 1.15);
+        float thickness = mix(0.085, 0.012, pow(clamp(symX, 0.0, 1.0), 0.78)) * smoothstep(1.02, 0.72, symX);
+        float d = abs(q.y - wingArch);
+        return smoothstep(thickness, thickness * 0.22, d);
+      }
 
       void main() {
         if (uOpacity < 0.005) discard;
@@ -733,10 +813,61 @@ function createRealSunsetSun(
 
         // Smooth solar photosphere edge blending directly into the golden atmospheric halo (zero dark rim!)
         float diskMask = 1.0 - smoothstep(0.92, 0.995, rMirage);
-        float finalAlpha = clamp(diskMask * uOpacity, 0.0, 1.0);
+
+        // --- 1. DELICATE GOLDEN-CRIMSON STRATOCUMULUS SUNSET CLOUD WISPS ACROSS THE LOWER SOLAR DISK ---
+        float cloudDrift = uTime * 0.012;
+        vec2 cUv1 = vec2(p.x * 1.55 - cloudDrift, (p.y + 0.26) * 10.5);
+        vec2 cUv2 = vec2(p.x * 1.95 + cloudDrift * 0.72 + 4.2, (p.y + 0.11) * 12.5);
+        vec2 cUv3 = vec2(p.x * 1.35 - cloudDrift * 0.55 + 8.7, (p.y + 0.42) * 11.5);
+
+        float n1 = fbmCloud(cUv1 * 1.6);
+        float n2 = fbmCloud(cUv2 * 1.7);
+        float n3 = fbmCloud(cUv3 * 1.5);
+
+        float bandEnv1 = exp(-pow((p.y + 0.26 + (n1 - 0.5) * 0.05) / 0.042, 2.0)) * smoothstep(0.38, 0.78, n1);
+        float bandEnv2 = exp(-pow((p.y + 0.11 + (n2 - 0.5) * 0.04) / 0.032, 2.0)) * smoothstep(0.42, 0.80, n2) * 0.72;
+        float bandEnv3 = exp(-pow((p.y + 0.42 + (n3 - 0.5) * 0.05) / 0.046, 2.0)) * smoothstep(0.36, 0.76, n3) * 0.84;
+
+        float horizSpan = 1.0 - smoothstep(0.45, 0.82, abs(p.x));
+        float cloudDensity = clamp((bandEnv1 + bandEnv2 + bandEnv3) * horizSpan, 0.0, 0.62) * diskMask;
+        float cloudRim = smoothstep(0.06, 0.28, cloudDensity) * (1.0 - smoothstep(0.30, 0.58, cloudDensity));
+        vec3 cloudCoreCol = mix(vec3(0.76, 0.28, 0.11), vec3(0.96, 0.48, 0.18), smoothstep(-0.48, 0.0, p.y));
+        vec3 cloudRimCol = vec3(1.38, 0.88, 0.36);
+        vec3 litCloudCol = mix(cloudCoreCol, cloudRimCol, cloudRim * 0.72);
+
+        // --- 2. GRACEFUL V-FORMATION FLOCK OF BIRD SILHOUETTES GLIDING ACROSS THE SETTING SUN ---
+        float flockCycle = mod(uTime * 0.032, 1.10) - 0.55;
+        vec2 leadPos = vec2(flockCycle, 0.10 + sin(uTime * 0.35) * 0.03);
+        float birdMask = 0.0;
+        for (int i = 0; i < 7; i++) {
+          float fi = float(i);
+          float wingSide = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+          float rank = floor((fi + 1.0) * 0.5);
+          vec2 offset = vec2(-rank * 0.072, wingSide * rank * 0.042 + sin(uTime * 1.1 + fi) * 0.006);
+          float bScale = 0.028 - rank * 0.0024;
+          float flapPhase = uTime * 6.2 + fi * 1.18;
+          birdMask = max(birdMask, birdSilhouette(p, leadPos + offset, bScale, flapPhase));
+        }
+        birdMask *= smoothstep(0.95, 0.72, rMirage);
+
+        // Composite solar photosphere + back-lit stratocumulus sunset clouds + bird silhouettes
+        vec3 finalCol = mix(diskCol, litCloudCol, cloudDensity * 0.58);
+        // Deepen into rich sunset crimson-amber as the solar disk sinks into the horizon (Rayleigh sunset reddening)
+        finalCol = mix(finalCol, finalCol * vec3(1.06, 0.72, 0.44), uSunsetProgress * 0.52);
+        vec3 birdCol = vec3(0.32, 0.09, 0.05);
+        finalCol = mix(finalCol, birdCol, birdMask * 0.88);
+
+        // Progressive sunset horizon occlusion: as uSunsetProgress goes 0 -> 1, the solar disk sinks behind the distant horizon ridge!
+        float horizonCutY = mix(-0.92, 0.68, pow(uSunsetProgress, 1.28));
+        float ridgeContour = sin(p.x * 4.2 + 0.6) * 0.022 + cos(p.x * 8.5 - 1.1) * 0.011;
+        float horizonMask = smoothstep(horizonCutY + ridgeContour - 0.032, horizonCutY + ridgeContour + 0.024, p.y);
+        float horizonRim = exp(-abs(p.y - (horizonCutY + ridgeContour)) * 22.0) * smoothstep(0.12, 0.35, uSunsetProgress) * diskMask;
+        finalCol += vec3(0.42, 0.14, 0.04) * horizonRim;
+
+        float finalAlpha = clamp(diskMask * horizonMask * uOpacity, 0.0, 1.0);
         if (finalAlpha < 0.005) discard;
 
-        gl_FragColor = vec4(diskCol, finalAlpha);
+        gl_FragColor = vec4(finalCol, finalAlpha);
       }
     `,
     transparent: true,
@@ -1992,6 +2123,7 @@ export class ValleyEngine {
     this.splashMaterial.uniforms.uPixelRatio.value = pixelRatio;
     this.rainMaterial.uniforms.uResolution.value.set(width, height);
     this.rainMaterial.uniforms.uPixelRatio.value = pixelRatio;
+    this.renderFrame();
   };
 
   private onWheel = (e: WheelEvent): void => {
@@ -2109,35 +2241,38 @@ export class ValleyEngine {
     );
     this.sceneFog.color.copy(this.dynamicFogColor);
 
-    // Smoothly shift PBR scene lighting from silver moonlight to rich golden-crimson sunset (no harsh glare!)
+    // Smoothly shift PBR scene lighting from silver moonlight -> golden-crimson sunset -> soft rosy Sakura Sunrise!
+    const sak = atmo.sakuraSunriseFactor;
     this.hemiLight.color.setRGB(
-      0.32 + atmo.dawnFactor * 0.32,
-      0.44 + atmo.dawnFactor * 0.02,
-      0.62 - atmo.dawnFactor * 0.24
+      0.32 + atmo.dawnFactor * 0.32 + sak * 0.42,
+      0.44 + atmo.dawnFactor * 0.02 + sak * 0.12,
+      0.62 - atmo.dawnFactor * 0.24 - sak * 0.04
     );
     this.hemiLight.groundColor.setRGB(
-      0.05 + atmo.dawnFactor * 0.08,
-      0.08 + atmo.dawnFactor * 0.02,
-      0.13 - atmo.dawnFactor * 0.05
+      0.05 + atmo.dawnFactor * 0.08 + sak * 0.14,
+      0.08 + atmo.dawnFactor * 0.02 + sak * 0.06,
+      0.13 - atmo.dawnFactor * 0.05 + sak * 0.04
     );
-    this.hemiLight.intensity = 0.94 + atmo.dawnFactor * 0.14;
+    this.hemiLight.intensity = 0.94 + atmo.dawnFactor * 0.14 + sak * 0.24;
     this.moonKeyLight.color.setRGB(
-      0.64 + atmo.dawnFactor * 0.34,
-      0.78 - atmo.dawnFactor * 0.24,
-      0.96 - atmo.dawnFactor * 0.62
+      0.64 + atmo.dawnFactor * 0.34 + sak * 0.34,
+      0.78 - atmo.dawnFactor * 0.24 - sak * 0.08,
+      0.96 - atmo.dawnFactor * 0.62 - sak * 0.22
     );
-    this.moonKeyLight.intensity = 1.85 + atmo.dawnFactor * 0.16;
+    this.moonKeyLight.intensity = 1.85 + atmo.dawnFactor * 0.16 + sak * 0.26;
     this.moonRearRim.color.setRGB(
-      0.35 + atmo.dawnFactor * 0.34,
-      0.47 - atmo.dawnFactor * 0.06,
-      0.67 - atmo.dawnFactor * 0.32
+      0.35 + atmo.dawnFactor * 0.34 + sak * 0.44,
+      0.47 - atmo.dawnFactor * 0.06 + sak * 0.06,
+      0.67 - atmo.dawnFactor * 0.32 - sak * 0.08
     );
 
     // Keep sky dome, real starfield, full moon, giant setting sun & cosmic vault anchored at astronomical infinity
     this.skyMesh.position.copy(this.camera.position);
     const skyMat = this.skyMesh.material as THREE.ShaderMaterial;
+    const sunsetProgress = getSunsetHorizonProgress(this.camera.position.z);
     skyMat.uniforms.uTime.value = this.elapsed;
     skyMat.uniforms.uDawnFactor.value = atmo.dawnFactor;
+    skyMat.uniforms.uSunsetProgress.value = sunsetProgress;
     skyMat.uniforms.uDuskFactor.value = atmo.duskFactor;
     skyMat.uniforms.uAutumnFactor.value = atmo.autumnFactor;
     skyMat.uniforms.uGlacierFactor.value = atmo.glacierFactor;
@@ -2145,16 +2280,17 @@ export class ValleyEngine {
     skyMat.uniforms.uCosmosStars.value = atmo.cosmosStars;
     skyMat.uniforms.uCosmosNebulae.value = atmo.cosmosNebulae;
     skyMat.uniforms.uCosmosGalaxies.value = atmo.cosmosGalaxies;
+    skyMat.uniforms.uSakuraSunrise.value = sak;
 
     this.starPoints.position.copy(this.camera.position);
     this.starMaterial.uniforms.uTime.value = this.elapsed;
     this.starMaterial.uniforms.uStarVis.value = atmo.starVisibility;
 
     this.moonGroup.position.copy(this.camera.position);
-    // Smoothly yield the Moon to BOTH the Giant Real Setting Sun (Station 08) and the 5 Cosmic Observatory stations!
+    // Smoothly yield the Moon to the Giant Setting Sun (Station 08), Cosmic Observatory, and Sakura Sunrise Rebirth!
     const moonFade = Math.max(
       0,
-      (1 - atmo.cosmosFactor * 1.45) * (1 - atmo.dawnFactor * 1.45)
+      (1 - atmo.cosmosFactor * 1.45) * (1 - atmo.dawnFactor * 1.45) * (1 - sak * 1.45)
     );
     this.moonGroup.visible = moonFade > 0.02;
     const haloSprite = this.moonGroup.children[0] as THREE.Sprite | undefined;
@@ -2164,23 +2300,40 @@ export class ValleyEngine {
       (haloSprite.material as THREE.SpriteMaterial).opacity =
         (0.30 + Math.sin(this.elapsed * 0.45) * 0.04) * moonFade;
     }
+    const moonDiscMesh = this.moonGroup.children[1] as THREE.Mesh | undefined;
+    if (moonDiscMesh) {
+      const mMat = moonDiscMesh.material as THREE.ShaderMaterial;
+      if (mMat.uniforms?.uOpacity) {
+        mMat.uniforms.uOpacity.value = moonFade;
+      }
+    }
 
-    // Giant Photorealistic Setting Sun rising into view across Station 08 (Atardecer)
+    // Giant Photorealistic Setting Sun descending & hiding below the horizon across Station 08 (Atardecer)
     this.sunsetSunGroup.position.copy(this.camera.position);
     const sunFade = Math.max(
       0,
-      Math.min(1, atmo.dawnFactor * 1.35) * (1 - atmo.cosmosFactor * 1.4)
+      Math.min(1, atmo.dawnFactor * 1.35) * (1 - atmo.cosmosFactor * 1.35)
     );
     this.sunsetSunGroup.visible = sunFade > 0.01;
     if (this.sunsetSunGroup.visible) {
       this.sunsetSunMaterial.uniforms.uOpacity.value = sunFade;
       this.sunsetSunMaterial.uniforms.uTime.value = this.elapsed;
-      const sunHaloBreath = 1 + Math.sin(this.elapsed * 0.5) * 0.03;
+      this.sunsetSunMaterial.uniforms.uSunsetProgress.value = sunsetProgress;
+
+      // Dynamically lower the 3D sun & corona toward the horizon as the traveler advances through Station 08!
+      const dynamicSunElev = THREE.MathUtils.lerp(0.175, -0.028, sunsetProgress);
       const sunHalo = this.sunsetSunGroup.children[0] as THREE.Sprite | undefined;
+      const sunDiskMesh = this.sunsetSunGroup.children[1] as THREE.Mesh | undefined;
+      if (sunDiskMesh) {
+        sunDiskMesh.position.set(0.03, dynamicSunElev, -0.986).normalize().multiplyScalar(190);
+        sunDiskMesh.lookAt(0, 0, 0);
+      }
       if (sunHalo) {
+        sunHalo.position.set(0.03, Math.max(0.01, dynamicSunElev), -0.986).normalize().multiplyScalar(196);
+        const sunHaloBreath = 1 + Math.sin(this.elapsed * 0.5) * 0.03;
         sunHalo.scale.set(132 * sunHaloBreath, 132 * sunHaloBreath, 1);
       }
-      this.sunsetHaloMaterial.opacity = 0.16 * sunFade;
+      this.sunsetHaloMaterial.opacity = 0.16 * sunFade * (1 - sunsetProgress * 0.45);
     }
 
     this.cosmos.update(
@@ -2243,6 +2396,7 @@ export class ValleyEngine {
     terrainMat.uniforms.uAutumnFactor.value = atmo.autumnFactor;
     terrainMat.uniforms.uGlacierFactor.value = atmo.glacierFactor;
     terrainMat.uniforms.uCosmosFactor.value = atmo.cosmosFactor;
+    terrainMat.uniforms.uSakuraSunrise.value = sak;
     terrainMat.uniforms.uFogColor.value.copy(this.dynamicFogColor);
 
     const lakeMat = this.lakeMesh.material as THREE.ShaderMaterial;
@@ -2251,17 +2405,20 @@ export class ValleyEngine {
     lakeMat.uniforms.uDawnFactor.value = atmo.dawnFactor;
     lakeMat.uniforms.uGlacierFactor.value = atmo.glacierFactor;
     lakeMat.uniforms.uCosmosFactor.value = atmo.cosmosFactor;
+    lakeMat.uniforms.uSakuraSunrise.value = sak;
     lakeMat.uniforms.uFogColor.value.copy(this.dynamicFogColor);
 
     const rainIntensity = getWeatherRainIntensity(
       this.camera.position.z,
       this.elapsed
     );
-    // Replace drizzle rain with gentle snowfall across the snowy alpine mountains (Station 07) and clear during Sunset (Station 08)
+    // Clear fast drizzle rain in Autumn, Glacier, Sunset Lagoon & Sakura Sunrise Rebirth
     const effectiveRain =
       rainIntensity *
+      (1 - Math.min(1, atmo.autumnFactor * 1.35)) *
       (1 - Math.min(1, atmo.glacierFactor * 1.35)) *
-      (1 - Math.min(1, atmo.dawnFactor * 1.35));
+      (1 - Math.min(1, atmo.dawnFactor * 1.35)) *
+      (1 - Math.min(1, sak * 1.35));
     lakeMat.uniforms.uRainIntensity.value = effectiveRain;
 
     const boulderMat = this.boulderMesh.material as THREE.ShaderMaterial;
@@ -2311,13 +2468,24 @@ export class ValleyEngine {
       this.cascadeMaterials[m].uniforms.uFogColor.value.copy(this.dynamicFogColor);
     }
 
-    // Drive spatial WebAudio environment (waterfall roar, bamboo wind, alpine snow glide & temple bells)
+    // Drive spatial WebAudio environment & biome-evolving dynamic soundtrack!
     const templeProx = getTempleProximity(this.camera.position.z);
     this.audioStore.updateEnvironment(
       this.smoothWaterfall,
       templeProx,
       effectiveRain,
-      atmo.glacierFactor
+      atmo.glacierFactor,
+      {
+        autumnFactor: atmo.autumnFactor,
+        glacierFactor: atmo.glacierFactor,
+        sunsetFactor: atmo.dawnFactor,
+        cosmosFactor: atmo.cosmosFactor,
+        cosmosStars: atmo.cosmosStars,
+        cosmosNebulae: atmo.cosmosNebulae,
+        cosmosMeteors: atmo.cosmosMeteors,
+        cosmosGalaxies: atmo.cosmosGalaxies,
+        sakuraSunriseFactor: sak,
+      }
     );
 
     // Update hero wooden rowboat <-> alpine wooden sled ("trineo"), seated traveler, ecosystem & wildlife
@@ -2335,6 +2503,9 @@ export class ValleyEngine {
         (((sc.baseZ - minZ) % VALLEY_LOOP_LENGTH) + VALLEY_LOOP_LENGTH) %
         VALLEY_LOOP_LENGTH;
       const worldZ = minZ + wrappedOffset;
+      const distAhead = this.camera.position.z - worldZ;
+      sc.mesh.visible = distAhead > -26 && distAhead < 134;
+      if (!sc.mesh.visible) continue;
       const worldX = getPathCenterX(worldZ) + sc.lateralOffset;
       const waterBaseY = getWaterSurfaceY(worldZ);
       if (sc.isCliffFall) {
@@ -2369,11 +2540,11 @@ export class ValleyEngine {
         worldZ
       );
 
-      // Shift volumetric god rays smoothly from silver moonlight to warm golden sunrise beams during dawn!
+      // Shift volumetric god rays smoothly from silver moonlight -> golden sunset -> pastel rose-peach Sakura Sunrise!
       ray.sprite.material.color.setRGB(
-        0.66 + atmo.dawnFactor * 0.34,
-        0.78 + atmo.dawnFactor * 0.02,
-        0.96 - atmo.dawnFactor * 0.46
+        0.66 + atmo.dawnFactor * 0.34 + sak * 0.34,
+        0.78 + atmo.dawnFactor * 0.02 - sak * 0.14,
+        0.96 - atmo.dawnFactor * 0.46 - sak * 0.24
       );
 
       const dist = Math.abs(worldZ - this.camera.position.z);

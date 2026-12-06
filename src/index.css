@@ -196,7 +196,15 @@ button {
   pointer-events: none;
 }
 
-.hero::before {
+.hero-copy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  will-change: transform, opacity;
+}
+
+.hero-copy::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -206,19 +214,12 @@ button {
   transform: translate(-50%, -50%);
   background: radial-gradient(
     ellipse at center,
-    rgba(2, 4, 10, 0.54) 0%,
-    rgba(2, 4, 10, 0.28) 46%,
-    rgba(2, 4, 10, 0) 76%
+    rgba(2, 4, 10, 0.34) 0%,
+    rgba(2, 4, 10, 0.14) 44%,
+    rgba(2, 4, 10, 0) 70%
   );
   pointer-events: none;
   z-index: -1;
-}
-
-.hero-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  will-change: transform, opacity;
 }
 
 .hero h1 {

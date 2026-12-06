@@ -50,14 +50,14 @@ const HERO_CHAPTERS: HeroChapter[] = [
     captionLine2: 'y un sol inmenso en tu horizonte.',
   },
   {
-    headline: 'Traza tu propia órbita.',
-    captionLine1: 'Como cada planeta en su curso,',
-    captionLine2: 'tu constancia sostiene mundos enteros.',
-  },
-  {
     headline: 'Brilla como las estrellas.',
     captionLine1: 'Incluso a millones de años luz,',
     captionLine2: 'una luz firme jamás se apaga.',
+  },
+  {
+    headline: 'Traza tu propia órbita.',
+    captionLine1: 'Como cada planeta en su curso,',
+    captionLine2: 'tu constancia sostiene mundos enteros.',
   },
   {
     headline: 'Renace en la nebulosa.',

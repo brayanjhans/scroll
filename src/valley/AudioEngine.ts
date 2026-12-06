@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import {
+  BiomeAudioFactors,
+  BiomeMusicMix,
   SONG_TOTAL_STEPS,
   STEP_DURATION_SEC,
+  SongInstrument,
   SongNoteEvent,
+  computeBiomeMusicMix,
   getSongEventsForStep,
   midiToFreq,
 } from './songScore';
@@ -70,6 +74,19 @@ export class ValleyAudioStore {
   private lowpass: BiquadFilterNode | null = null;
   private musicBus: GainNode | null = null;
   private reverbBus: GainNode | null = null;
+  private reverbWetGain: GainNode | null = null;
+  private instrumentBuses: Record<SongInstrument, GainNode> | null = null;
+  private currentMix: BiomeMusicMix = computeBiomeMusicMix({
+    autumnFactor: 0,
+    glacierFactor: 0,
+    sunsetFactor: 0,
+    cosmosFactor: 0,
+    cosmosStars: 0,
+    cosmosNebulae: 0,
+    cosmosMeteors: 0,
+    cosmosGalaxies: 0,
+    sakuraSunriseFactor: 0,
+  });
   private fluteBreathNoiseBuffer: AudioBuffer | null = null;
 
   private waterfallGain: GainNode | null = null;
@@ -83,6 +100,8 @@ export class ValleyAudioStore {
   private currentStep = 0;
   private nextStepTime = 0;
   private lastBellTime = -10;
+  private lastSleighBellTime = -10;
+  private lastWindChimeTime = -10;
   private stopNodes: Array<() => void> = [];
   private silentAudioEl: HTMLAudioElement | null = null;
   private onRunningChange: ((running: boolean) => void) | null = null;
@@ -249,14 +268,44 @@ export class ValleyAudioStore {
       2.7
     );
     const reverbWet = ctx.createGain();
-    reverbWet.gain.setValueAtTime(0.46, ctx.currentTime);
+    reverbWet.gain.setValueAtTime(this.currentMix.reverbWet, ctx.currentTime);
     convolver.connect(reverbWet);
     reverbWet.connect(lowpass);
+    this.reverbWetGain = reverbWet;
 
     const reverbSend = ctx.createGain();
     reverbSend.gain.setValueAtTime(1.0, ctx.currentTime);
     reverbSend.connect(convolver);
     this.reverbBus = reverbSend;
+
+    // Dedicated per-instrument sub-buses so biomes smoothly crossfade live instruments in real time
+    const busRouting: Record<SongInstrument, { dry: number; wet: number }> = {
+      piano: { dry: 0.72, wet: 0.46 },
+      guzheng: { dry: 0.65, wet: 0.58 },
+      flute: { dry: 0.56, wet: 0.68 },
+      pad: { dry: 0.52, wet: 0.65 },
+      celesta: { dry: 0.62, wet: 0.78 },
+      cello: { dry: 0.70, wet: 0.54 },
+      cosmicSynth: { dry: 0.42, wet: 0.92 },
+    };
+    const instBuses = {} as Record<SongInstrument, GainNode>;
+    (Object.keys(busRouting) as SongInstrument[]).forEach((inst) => {
+      const bus = ctx.createGain();
+      bus.gain.setValueAtTime(Math.max(0.0001, this.currentMix[inst]), ctx.currentTime);
+
+      const drySend = ctx.createGain();
+      drySend.gain.setValueAtTime(busRouting[inst].dry, ctx.currentTime);
+      bus.connect(drySend);
+      drySend.connect(musicBus);
+
+      const wetSend = ctx.createGain();
+      wetSend.gain.setValueAtTime(busRouting[inst].wet, ctx.currentTime);
+      bus.connect(wetSend);
+      wetSend.connect(reverbSend);
+
+      instBuses[inst] = bus;
+    });
+    this.instrumentBuses = instBuses;
 
     // Shared organic pink-noise loop buffer for river water, bamboo wind, waterfall roar & flute breath
     const bufferSize = ctx.sampleRate * 3;
@@ -408,29 +457,25 @@ export class ValleyAudioStore {
     return true;
   }
 
-  private routeVoice(source: AudioNode, pan: number, dryLevel: number, wetLevel: number): void {
-    if (!this.ctx || !this.musicBus || !this.reverbBus) return;
-    let out: AudioNode = source;
+  private routeVoice(source: AudioNode, instrument: SongInstrument, pan: number): void {
+    if (!this.ctx || !this.instrumentBuses) return;
+    const bus = this.instrumentBuses[instrument];
+    if (!bus) return;
     if (typeof this.ctx.createStereoPanner === 'function') {
       const panner = this.ctx.createStereoPanner();
       panner.pan.setValueAtTime(Math.max(-0.85, Math.min(0.85, pan)), this.ctx.currentTime);
       source.connect(panner);
-      out = panner;
+      panner.connect(bus);
+    } else {
+      source.connect(bus);
     }
-
-    const dry = this.ctx.createGain();
-    dry.gain.setValueAtTime(dryLevel, this.ctx.currentTime);
-    out.connect(dry);
-    dry.connect(this.musicBus);
-
-    const wet = this.ctx.createGain();
-    wet.gain.setValueAtTime(wetLevel, this.ctx.currentTime);
-    out.connect(wet);
-    wet.connect(this.reverbBus);
   }
 
   private triggerSongNote(ev: SongNoteEvent, startTime: number): void {
     if (!this.ctx) return;
+    // Skip scheduling oscillators for instruments that are silently faded out in the current biome
+    if (this.currentMix[ev.instrument] < 0.025) return;
+
     const freq = midiToFreq(ev.midi);
     const dur = ev.durationSteps * STEP_DURATION_SEC;
     const pan = ev.pan ?? 0;
@@ -443,6 +488,12 @@ export class ValleyAudioStore {
       this.playBambooFlute(freq, startTime, dur, ev.velocity, pan);
     } else if (ev.instrument === 'pad') {
       this.playWarmStringPad(freq, startTime, dur, ev.velocity, pan);
+    } else if (ev.instrument === 'celesta') {
+      this.playWinterCelesta(freq, startTime, dur, ev.velocity, pan);
+    } else if (ev.instrument === 'cello') {
+      this.playWarmCello(freq, startTime, dur, ev.velocity, pan);
+    } else if (ev.instrument === 'cosmicSynth') {
+      this.playCosmicSynth(freq, startTime, dur, ev.velocity, pan);
     }
   }
 
@@ -497,7 +548,7 @@ export class ValleyAudioStore {
     oscOver.connect(overGain);
     overGain.connect(filter);
     filter.connect(env);
-    this.routeVoice(env, pan, 0.72, 0.46);
+    this.routeVoice(env, 'piano', pan);
 
     const stopAt = start + dur + 0.55;
     oscBody.start(start);
@@ -552,7 +603,7 @@ export class ValleyAudioStore {
     osc2.connect(h2Gain);
     h2Gain.connect(filter);
     filter.connect(env);
-    this.routeVoice(env, pan, 0.65, 0.58);
+    this.routeVoice(env, 'guzheng', pan);
 
     const stopAt = start + dur + 0.6;
     osc1.start(start);
@@ -630,7 +681,7 @@ export class ValleyAudioStore {
       breathSrc.start(start, Math.random() * 1.4, dur + 0.2);
     }
 
-    this.routeVoice(env, pan, 0.56, 0.68);
+    this.routeVoice(env, 'flute', pan);
 
     const stopAt = start + dur + release + 0.08;
     osc.start(start);
@@ -679,13 +730,250 @@ export class ValleyAudioStore {
     oscA.connect(filter);
     oscB.connect(filter);
     filter.connect(env);
-    this.routeVoice(env, pan, 0.52, 0.65);
+    this.routeVoice(env, 'pad', pan);
 
     const stopAt = start + dur + 0.95;
     oscA.start(start);
     oscB.start(start);
     oscA.stop(stopAt);
     oscB.stop(stopAt);
+  }
+
+  /**
+   * Crystalline Celesta / Snow-Bell bar timbre (Station 07 Glacial Sled, Starry Cosmos & Sakura Sunrise dew):
+   * Pure fundamental + delicate 2.756x metal-bar partial + shimmering octave overtone.
+   */
+  private playWinterCelesta(
+    freq: number,
+    start: number,
+    dur: number,
+    vel: number,
+    pan: number
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const oscFund = ctx.createOscillator();
+    oscFund.type = 'sine';
+    oscFund.frequency.setValueAtTime(freq, start);
+
+    const oscBar = ctx.createOscillator();
+    oscBar.type = 'sine';
+    oscBar.frequency.setValueAtTime(freq * 2.756, start);
+    const barGain = ctx.createGain();
+    barGain.gain.setValueAtTime(0.0001, start);
+    barGain.gain.linearRampToValueAtTime(vel * 0.042, start + 0.005);
+    barGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
+
+    const oscOct = ctx.createOscillator();
+    oscOct.type = 'triangle';
+    oscOct.frequency.setValueAtTime(freq * 2.0, start);
+    const octGain = ctx.createGain();
+    octGain.gain.setValueAtTime(0.0001, start);
+    octGain.gain.linearRampToValueAtTime(vel * 0.032, start + 0.008);
+    octGain.gain.exponentialRampToValueAtTime(0.0001, start + Math.min(0.85, dur * 0.65));
+
+    const env = ctx.createGain();
+    const amp = vel * 0.145;
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(amp, start + 0.006);
+    env.gain.exponentialRampToValueAtTime(amp * 0.28, start + 0.34);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + dur + 0.55);
+
+    oscFund.connect(env);
+    oscBar.connect(barGain);
+    barGain.connect(env);
+    oscOct.connect(octGain);
+    octGain.connect(env);
+    this.routeVoice(env, 'celesta', pan);
+
+    const stopAt = start + dur + 0.65;
+    oscFund.start(start);
+    oscBar.start(start);
+    oscOct.start(start);
+    oscFund.stop(stopAt);
+    oscBar.stop(stopAt);
+    oscOct.stop(stopAt);
+  }
+
+  /**
+   * Warm Expressive Bowed Solo Cello (Station 06 Autumn Momiji & Station 08 Golden Sunset Lagoon):
+   * Dual subtly detuned sawtooth+triangle + wooden body lowpass formant + delayed lyrical vibrato.
+   */
+  private playWarmCello(
+    freq: number,
+    start: number,
+    dur: number,
+    vel: number,
+    pan: number
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const oscSaw = ctx.createOscillator();
+    oscSaw.type = 'sawtooth';
+    oscSaw.frequency.setValueAtTime(freq * 0.994, start);
+    oscSaw.frequency.exponentialRampToValueAtTime(freq, start + 0.09);
+
+    const oscTri = ctx.createOscillator();
+    oscTri.type = 'triangle';
+    oscTri.frequency.setValueAtTime(freq, start);
+    oscTri.detune.setValueAtTime(3.2, start);
+
+    const vib = ctx.createOscillator();
+    vib.type = 'sine';
+    vib.frequency.setValueAtTime(4.4, start);
+    const vibGain = ctx.createGain();
+    vibGain.gain.setValueAtTime(0.0, start);
+    vibGain.gain.linearRampToValueAtTime(0.0, start + 0.28);
+    vibGain.gain.linearRampToValueAtTime(freq * 0.0055, start + Math.min(dur * 0.7, 0.85));
+    vib.connect(vibGain);
+    vibGain.connect(oscSaw.frequency);
+    vibGain.connect(oscTri.frequency);
+
+    const bodyFilter = ctx.createBiquadFilter();
+    bodyFilter.type = 'lowpass';
+    bodyFilter.frequency.setValueAtTime(Math.min(1150, freq * 3.4), start);
+    bodyFilter.Q.setValueAtTime(1.15, start);
+
+    const env = ctx.createGain();
+    const amp = vel * 0.145;
+    const attack = Math.min(0.28, dur * 0.26);
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(amp, start + attack);
+    env.gain.linearRampToValueAtTime(amp * 0.84, start + Math.max(attack + 0.05, dur * 0.82));
+    env.gain.exponentialRampToValueAtTime(0.0001, start + dur + 0.42);
+
+    oscSaw.connect(bodyFilter);
+    oscTri.connect(bodyFilter);
+    bodyFilter.connect(env);
+    this.routeVoice(env, 'cello', pan);
+
+    const stopAt = start + dur + 0.52;
+    oscSaw.start(start);
+    oscTri.start(start);
+    vib.start(start);
+    oscSaw.stop(stopAt);
+    oscTri.stop(stopAt);
+    vib.stop(stopAt);
+  }
+
+  /**
+   * Ethereal Deep-Space Cosmic Synth (Stations 09..13 Planets, Stars, Nebulae, Meteors & Galaxies):
+   * Wide detuned celestial sine/triangle voices + airy shimmer fifth + slow breathing filter sweep.
+   */
+  private playCosmicSynth(
+    freq: number,
+    start: number,
+    dur: number,
+    vel: number,
+    pan: number
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const oscA = ctx.createOscillator();
+    oscA.type = 'sine';
+    oscA.frequency.setValueAtTime(freq, start);
+    oscA.detune.setValueAtTime(-6.5, start);
+
+    const oscB = ctx.createOscillator();
+    oscB.type = 'triangle';
+    oscB.frequency.setValueAtTime(freq, start);
+    oscB.detune.setValueAtTime(6.5, start);
+
+    const oscFifth = ctx.createOscillator();
+    oscFifth.type = 'sine';
+    oscFifth.frequency.setValueAtTime(freq * 1.5, start);
+    const fifthGain = ctx.createGain();
+    fifthGain.gain.setValueAtTime(0.24, start);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.max(480, freq * 1.6), start);
+    filter.frequency.linearRampToValueAtTime(Math.min(2800, freq * 3.8), start + dur * 0.45);
+    filter.frequency.linearRampToValueAtTime(Math.max(420, freq * 1.4), start + dur + 0.9);
+    filter.Q.setValueAtTime(0.85, start);
+
+    const env = ctx.createGain();
+    const amp = vel * 0.115;
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(amp, start + dur * 0.42);
+    env.gain.linearRampToValueAtTime(amp * 0.78, start + dur * 0.76);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + dur + 1.15);
+
+    oscA.connect(filter);
+    oscB.connect(filter);
+    oscFifth.connect(fifthGain);
+    fifthGain.connect(filter);
+    filter.connect(env);
+    this.routeVoice(env, 'cosmicSynth', pan);
+
+    const stopAt = start + dur + 1.25;
+    oscA.start(start);
+    oscB.start(start);
+    oscFifth.start(start);
+    oscA.stop(stopAt);
+    oscB.stop(stopAt);
+    oscFifth.stop(stopAt);
+  }
+
+  /**
+   * Subtle high silvery alpine sleigh-bell shimmer for the Station 07 Glacial Sled.
+   */
+  private triggerSleighBellShimmer(intensity: number): void {
+    if (!this.ctx || !this.reverbBus || !this.lowpass || this.isMuted || this.ctx.state !== 'running') {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const bellMidis = [86, 90, 93]; // D6, F#6, A6 sparkling D-major snow bells
+    for (let i = 0; i < bellMidis.length; i++) {
+      const t0 = now + i * 0.065;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(midiToFreq(bellMidis[i]), t0);
+      const env = this.ctx.createGain();
+      const amp = 0.014 * intensity;
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(amp, t0 + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.52);
+      osc.connect(env);
+      env.connect(this.reverbBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.58);
+    }
+  }
+
+  /**
+   * Delicate Japanese glass Fūrin wind chime for the Sakura Sunrise Rebirth bridge.
+   */
+  private triggerSakuraWindChime(intensity: number): void {
+    if (!this.ctx || !this.reverbBus || !this.lowpass || this.isMuted || this.ctx.state !== 'running') {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const pentatonic = [86, 88, 90, 93, 98]; // D6 E6 F#6 A6 D7
+    const pickA = pentatonic[Math.floor(Math.random() * pentatonic.length)];
+    const pickB = pentatonic[Math.floor(Math.random() * pentatonic.length)];
+    const notes = [pickA, pickB];
+    for (let i = 0; i < notes.length; i++) {
+      const t0 = now + i * 0.24;
+      const freq = midiToFreq(notes[i]);
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+
+      const env = this.ctx.createGain();
+      const amp = 0.020 * intensity;
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(amp, t0 + 0.006);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.45);
+      osc.connect(env);
+      env.connect(this.lowpass);
+      env.connect(this.reverbBus);
+      osc.start(t0);
+      osc.stop(t0 + 1.55);
+    }
   }
 
   /**
@@ -725,27 +1013,72 @@ export class ValleyAudioStore {
     waterfallFactor: number,
     templeProximity: number,
     rainIntensity: number,
-    glacierFactor = 0
+    glacierFactor = 0,
+    biomeFactors?: Partial<BiomeAudioFactors>
   ): void {
     if (!this.ctx || !this.startedSynthesis || this.isMuted || this.ctx.state !== 'running') {
       return;
     }
     const now = this.ctx.currentTime;
+    const cosmosFactor = biomeFactors?.cosmosFactor ?? 0;
+    const sakuraSunriseFactor = biomeFactors?.sakuraSunriseFactor ?? 0;
+
+    // 1. Compute dynamic biome-adaptive orchestra mix & crossfade all 7 instrument sub-buses smoothly
+    const mix = computeBiomeMusicMix({
+      autumnFactor: biomeFactors?.autumnFactor ?? 0,
+      glacierFactor,
+      sunsetFactor: biomeFactors?.sunsetFactor ?? 0,
+      cosmosFactor,
+      cosmosStars: biomeFactors?.cosmosStars ?? 0,
+      cosmosNebulae: biomeFactors?.cosmosNebulae ?? 0,
+      cosmosMeteors: biomeFactors?.cosmosMeteors ?? 0,
+      cosmosGalaxies: biomeFactors?.cosmosGalaxies ?? 0,
+      sakuraSunriseFactor,
+    });
+    this.currentMix = mix;
+
+    if (this.instrumentBuses) {
+      const instruments: SongInstrument[] = [
+        'piano',
+        'guzheng',
+        'flute',
+        'pad',
+        'celesta',
+        'cello',
+        'cosmicSynth',
+      ];
+      for (let i = 0; i < instruments.length; i++) {
+        const inst = instruments[i];
+        this.instrumentBuses[inst].gain.setTargetAtTime(
+          Math.max(0.0001, mix[inst]),
+          now,
+          0.85
+        );
+      }
+    }
+    if (this.reverbWetGain) {
+      this.reverbWetGain.gain.setTargetAtTime(mix.reverbWet, now, 0.95);
+    }
+
+    // 2. Shape environmental foley channels per biome (waterfalls, alpine snow glide, serene space stillness)
+    const spaceStillness = 1 - cosmosFactor * 0.72;
     if (this.waterfallGain && this.waterfallFilter) {
-      const targetFallGain = 0.010 + waterfallFactor * 0.145;
+      const targetFallGain = (0.010 + waterfallFactor * 0.145) * spaceStillness;
       const targetFallFreq = 220 + waterfallFactor * 720;
-      this.waterfallGain.gain.setTargetAtTime(targetFallGain, now, 0.28);
+      this.waterfallGain.gain.setTargetAtTime(Math.max(0.0001, targetFallGain), now, 0.28);
       this.waterfallFilter.frequency.setTargetAtTime(targetFallFreq, now, 0.28);
     }
     if (this.bambooGain) {
       const targetWind =
-        0.055 + rainIntensity * 0.052 + templeProximity * 0.022 + glacierFactor * 0.042;
-      this.bambooGain.gain.setTargetAtTime(targetWind, now, 0.35);
+        (0.055 + rainIntensity * 0.052 + templeProximity * 0.022 + glacierFactor * 0.042 + sakuraSunriseFactor * 0.018) *
+        (1 - cosmosFactor * 0.65);
+      this.bambooGain.gain.setTargetAtTime(Math.max(0.0001, targetWind), now, 0.35);
     }
     if (this.streamGain) {
       const targetStream =
         (0.036 + rainIntensity * 0.032 + waterfallFactor * 0.018) *
-        (1 - glacierFactor * 0.85);
+        (1 - glacierFactor * 0.85) *
+        (1 - cosmosFactor * 0.55);
       this.streamGain.gain.setTargetAtTime(Math.max(0.0001, targetStream), now, 0.35);
     }
     if (this.snowGlideGain) {
@@ -757,9 +1090,19 @@ export class ValleyAudioStore {
       const targetMusic = 1.0 - waterfallFactor * 0.08;
       this.musicBus.gain.setTargetAtTime(targetMusic, now, 0.45);
     }
+
+    // 3. Biome-specific atmospheric chimes (temple bells, glacial sleigh bells, Sakura Sunrise Fūrin chimes)
     if (templeProximity > 0.55 && now - this.lastBellTime > 14.0) {
       this.lastBellTime = now;
       this.triggerTempleBell();
+    }
+    if (mix.sleighBells > 0.45 && now - this.lastSleighBellTime > 5.2) {
+      this.lastSleighBellTime = now;
+      this.triggerSleighBellShimmer(mix.sleighBells);
+    }
+    if (mix.windChimes > 0.35 && now - this.lastWindChimeTime > 4.4) {
+      this.lastWindChimeTime = now;
+      this.triggerSakuraWindChime(mix.windChimes);
     }
   }
 
