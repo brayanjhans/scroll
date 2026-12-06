@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { BoatPose } from './math';
+import { BoatPose, getPathCenterX, getWaterSurfaceY } from './math';
 import { createOarSplashMaterial } from './shaders';
 
 export interface RowboatController {
   group: THREE.Group;
-  update: (pose: BoatPose, elapsed: number) => void;
+  update: (pose: BoatPose, elapsed: number, glacierFactor?: number) => void;
   dispose: () => void;
 }
 
@@ -513,15 +513,18 @@ export function createRowboatWithTraveler(
   );
 
   // =========================================================================
-  // 1. HANDCRAFTED CLINKER WOODEN ROWBOAT
+  // 1. HANDCRAFTED CLINKER WOODEN ROWBOAT (wrapped in boatHullGroup for smooth sled morph)
   // =========================================================================
+  const boatHullGroup = new THREE.Group();
+  boatPivot.add(boatHullGroup);
+
   const outerHullGeo = createLoftedHullGeometry(0, false);
   const outerHull = new THREE.Mesh(outerHullGeo, hullWoodMat);
-  boatPivot.add(outerHull);
+  boatHullGroup.add(outerHull);
 
   const innerHullGeo = createLoftedHullGeometry(0.048, true);
   const innerHull = new THREE.Mesh(innerHullGeo, innerWoodMat);
-  boatPivot.add(innerHull);
+  boatHullGroup.add(innerHull);
 
   // Curved keel & stem posts along center spine (u: 0 -> 1)
   const keelPts: THREE.Vector3[] = [];
@@ -537,7 +540,7 @@ export function createRowboatWithTraveler(
     8,
     false
   );
-  boatPivot.add(new THREE.Mesh(keelGeo, trimWoodMat));
+  boatHullGroup.add(new THREE.Mesh(keelGeo, trimWoodMat));
 
   // Port & Starboard curved walnut gunwale rails
   for (const side of [-1, 1]) {
@@ -552,7 +555,7 @@ export function createRowboatWithTraveler(
       8,
       false
     );
-    boatPivot.add(new THREE.Mesh(railGeo, trimWoodMat));
+    boatHullGroup.add(new THREE.Mesh(railGeo, trimWoodMat));
   }
 
   // 6 bent interior wooden hull ribs
@@ -569,7 +572,7 @@ export function createRowboatWithTraveler(
       6,
       false
     );
-    boatPivot.add(new THREE.Mesh(ribGeo, trimWoodMat));
+    boatHullGroup.add(new THREE.Mesh(ribGeo, trimWoodMat));
   }
 
   // Slatted timber floorboards (duckboards) inside bilge
@@ -578,7 +581,7 @@ export function createRowboatWithTraveler(
     const boardGeo = new THREE.BoxGeometry(0.095, 0.026, len);
     const board = new THREE.Mesh(boardGeo, innerWoodMat);
     board.position.set(i * 0.115, 0.04, 0.04);
-    boatPivot.add(board);
+    boatHullGroup.add(board);
   }
 
   // 3 Thwart benches (bow seat, center rowing bench, stern seat)
@@ -591,7 +594,7 @@ export function createRowboatWithTraveler(
     const benchGeo = new THREE.BoxGeometry(b.width, 0.042, b.depth);
     const bench = new THREE.Mesh(benchGeo, hullWoodMat);
     bench.position.set(0, b.y, b.z);
-    boatPivot.add(bench);
+    boatHullGroup.add(bench);
   }
 
   // Small triangular bow & stern deck caps
@@ -601,7 +604,7 @@ export function createRowboatWithTraveler(
     capGeo.scale(1.0, 0.16, 1.0);
     const cap = new THREE.Mesh(capGeo, trimWoodMat);
     cap.position.set(0, 0.54, dir * 1.66);
-    boatPivot.add(cap);
+    boatHullGroup.add(cap);
   }
 
   // Coiled hemp mooring rope resting neatly on the bow thwart seat
@@ -619,7 +622,7 @@ export function createRowboatWithTraveler(
     );
     coil.rotation.x = Math.PI / 2;
     coil.position.set(-0.22, 0.39 + r * 0.008, -1.04);
-    boatPivot.add(coil);
+    boatHullGroup.add(coil);
   }
 
   // Weathered leather traveler's satchel resting beside the rower on the bench
@@ -629,13 +632,13 @@ export function createRowboatWithTraveler(
   );
   satchel.position.set(0.42, 0.45, 0.16);
   satchel.rotation.y = -0.22;
-  boatPivot.add(satchel);
+  boatHullGroup.add(satchel);
   const satchelBuckle = new THREE.Mesh(
     new THREE.BoxGeometry(0.05, 0.05, 0.02),
     warmBrassMat
   );
   satchelBuckle.position.set(0.42, 0.45, 0.235);
-  boatPivot.add(satchelBuckle);
+  boatHullGroup.add(satchelBuckle);
 
   // Twin brass oarlocks mounted on gunwales
   const oarlockZ = -0.18;
@@ -656,8 +659,1014 @@ export function createRowboatWithTraveler(
     horn.rotation.z = Math.PI * 0.92;
     horn.position.y = 0.055;
     lockGroup.add(horn);
-    boatPivot.add(lockGroup);
+    boatHullGroup.add(lockGroup);
   }
+
+  // =========================================================================
+  // 1B. HANDCRAFTED NORDIC WOODEN SLEIGH + 2 HARNESSED ANIMATED REINDEER
+  // =========================================================================
+  const sledGroup = new THREE.Group();
+  sledGroup.visible = false;
+  boatPivot.add(sledGroup);
+
+  const texLoader = new THREE.TextureLoader();
+  const reindeerFurTex = texLoader.load('/src/assets/images/real_reindeer_fur.webp');
+  reindeerFurTex.colorSpace = THREE.SRGBColorSpace;
+  reindeerFurTex.wrapS = THREE.RepeatWrapping;
+  reindeerFurTex.wrapT = THREE.RepeatWrapping;
+  reindeerFurTex.repeat.set(2.0, 2.0);
+  reindeerFurTex.anisotropy = maxAnisotropy;
+
+  const forgedSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xd0dce8,
+    roughness: 0.22,
+    metalness: 0.9,
+    envMapIntensity: 0.95,
+  });
+  const sleighLacquerMat = new THREE.MeshPhysicalMaterial({
+    map: woodMaps.map,
+    bumpMap: woodMaps.bumpMap,
+    bumpScale: 0.022,
+    color: 0x76241e, // Classic deep varnished crimson-mahogany Nordic sleigh coach wood
+    roughness: 0.42,
+    metalness: 0.06,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.28,
+    envMapIntensity: 0.52,
+  });
+  const sleighWalnutMat = new THREE.MeshStandardMaterial({
+    map: woodMaps.map,
+    bumpMap: woodMaps.bumpMap,
+    bumpScale: 0.028,
+    color: 0x52311f,
+    roughness: 0.58,
+    metalness: 0.05,
+    envMapIntensity: 0.38,
+  });
+  const sledVelvetMat = new THREE.MeshStandardMaterial({
+    map: woolMaps.map,
+    color: 0x6b1d20,
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.25,
+  });
+  const furPeltMat = new THREE.MeshStandardMaterial({
+    map: reindeerFurTex,
+    bumpMap: reindeerFurTex,
+    bumpScale: 0.028,
+    color: 0xcab9a4,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.26,
+  });
+  const reindeerCoatMat = new THREE.MeshStandardMaterial({
+    map: reindeerFurTex,
+    bumpMap: reindeerFurTex,
+    bumpScale: 0.032,
+    color: 0x9e8068,
+    roughness: 0.88,
+    metalness: 0.0,
+    envMapIntensity: 0.28,
+  });
+  const reindeerManeMat = new THREE.MeshStandardMaterial({
+    map: reindeerFurTex,
+    bumpMap: reindeerFurTex,
+    bumpScale: 0.034,
+    color: 0xd9cfc1, // Iconic pale frosted winter caribou neck ruff & chest mane
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.3,
+  });
+  const reindeerMuzzleMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2e28,
+    roughness: 0.72,
+    metalness: 0.04,
+    envMapIntensity: 0.24,
+  });
+  const antlerMat = new THREE.MeshStandardMaterial({
+    color: 0xc4b59a,
+    roughness: 0.64,
+    metalness: 0.04,
+    envMapIntensity: 0.34,
+  });
+  const hoofMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1716,
+    roughness: 0.42,
+    metalness: 0.14,
+    envMapIntensity: 0.4,
+  });
+  const harnessRedMat = new THREE.MeshStandardMaterial({
+    color: 0x5c1816,
+    roughness: 0.56,
+    metalness: 0.08,
+    envMapIntensity: 0.34,
+  });
+  const eyeGlossMat = new THREE.MeshStandardMaterial({
+    color: 0x100e0e,
+    roughness: 0.12,
+    metalness: 0.1,
+    envMapIntensity: 0.95,
+  });
+  const coachLampGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xffe8b6,
+    emissive: new THREE.Color(0xffaa44),
+    emissiveIntensity: 2.2,
+    roughness: 0.16,
+    metalness: 0.0,
+  });
+
+  disposables.push(
+    reindeerFurTex,
+    forgedSteelMat,
+    sleighLacquerMat,
+    sleighWalnutMat,
+    sledVelvetMat,
+    furPeltMat,
+    reindeerCoatMat,
+    reindeerManeMat,
+    reindeerMuzzleMat,
+    antlerMat,
+    hoofMat,
+    harnessRedMat,
+    eyeGlossMat,
+    coachLampGlassMat
+  );
+
+  // --- 1B-i. CLASSIC CURVED FORGED-STEEL RUNNERS & SCROLLED IRON STANCHIONS ---
+  for (const side of [-1, 1]) {
+    const rx = side * 0.54;
+    const runnerCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(rx, 0.07, 1.66),
+      new THREE.Vector3(rx, 0.02, 0.92),
+      new THREE.Vector3(rx, 0.02, -0.78),
+      new THREE.Vector3(rx, 0.08, -1.42),
+      new THREE.Vector3(rx, 0.30, -1.86),
+      new THREE.Vector3(rx, 0.62, -2.06),
+      new THREE.Vector3(rx, 0.74, -1.86),
+      new THREE.Vector3(rx, 0.64, -1.72),
+    ]);
+    const steelRunner = new THREE.Mesh(
+      new THREE.TubeGeometry(runnerCurve, 40, 0.032, 8, false),
+      forgedSteelMat
+    );
+    steelRunner.scale.set(1.22, 0.66, 1.0);
+    sledGroup.add(steelRunner);
+
+    // Laminated dark walnut runner cheek resting atop the steel blade
+    const cheekCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(rx, 0.10, 1.56),
+      new THREE.Vector3(rx, 0.065, 0.80),
+      new THREE.Vector3(rx, 0.065, -0.78),
+      new THREE.Vector3(rx, 0.14, -1.40),
+      new THREE.Vector3(rx, 0.35, -1.80),
+      new THREE.Vector3(rx, 0.62, -1.99),
+    ]);
+    sledGroup.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(cheekCurve, 30, 0.026, 7, false),
+        sleighWalnutMat
+      )
+    );
+
+    // 3 gracefully scrolled wrought-iron S-curve support stanchions lifting the coach body
+    for (const sz of [-1.06, -0.02, 0.98]) {
+      const sCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(rx, 0.08, sz),
+        new THREE.Vector3(rx * 0.96, 0.17, sz - 0.07),
+        new THREE.Vector3(rx * 0.92, 0.25, sz + 0.05),
+        new THREE.Vector3(rx * 0.95, 0.34, sz),
+      ]);
+      sledGroup.add(
+        new THREE.Mesh(
+          new THREE.TubeGeometry(sCurve, 12, 0.022, 7, false),
+          wroughtIronMat
+        )
+      );
+      const collarRing = new THREE.Mesh(
+        new THREE.BoxGeometry(0.065, 0.036, 0.075),
+        warmBrassMat
+      );
+      collarRing.position.set(rx * 0.96, 0.09, sz);
+      sledGroup.add(collarRing);
+    }
+
+    // Sweeping sculpted Nordic sleigh coach side wall (ExtrudeGeometry silhouette)
+    // Shape X maps to local -Z (front = +1.52, rear = -1.16) after rotateY(PI/2)!
+    const wallShape = new THREE.Shape();
+    wallShape.moveTo(-1.14, 0.33); // rear bottom
+    wallShape.lineTo(1.36, 0.33); // front bottom
+    wallShape.bezierCurveTo(1.58, 0.36, 1.66, 0.62, 1.54, 0.92); // curved front dashboard prow
+    wallShape.bezierCurveTo(1.34, 0.96, 1.06, 0.72, 0.74, 0.64); // dash dip
+    wallShape.bezierCurveTo(0.28, 0.56, -0.26, 0.56, -0.62, 0.74); // low waist cutout for stepping in
+    wallShape.bezierCurveTo(-0.92, 0.90, -1.14, 1.04, -1.24, 0.98); // high graceful curled rear crest
+    wallShape.bezierCurveTo(-1.26, 0.72, -1.20, 0.48, -1.14, 0.33);
+    wallShape.closePath();
+
+    const wallGeo = new THREE.ExtrudeGeometry(wallShape, {
+      depth: 0.044,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 2,
+    });
+    wallGeo.rotateY(Math.PI / 2); // Maps shape +X -> -Z (forward), shape +Y -> +Y
+    const sideWall = new THREE.Mesh(wallGeo, sleighLacquerMat);
+    sideWall.position.set(side * 0.52 - 0.022, 0, 0);
+    sledGroup.add(sideWall);
+
+    // Gleaming curved solid-brass trim molding tracing the entire swooping upper sleigh rim!
+    const trimCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.55, 0.98, 1.24),
+      new THREE.Vector3(side * 0.55, 0.90, 0.94),
+      new THREE.Vector3(side * 0.54, 0.72, 0.56),
+      new THREE.Vector3(side * 0.53, 0.59, 0.06),
+      new THREE.Vector3(side * 0.54, 0.64, -0.72),
+      new THREE.Vector3(side * 0.55, 0.84, -1.22),
+      new THREE.Vector3(side * 0.55, 0.92, -1.54),
+    ]);
+    sledGroup.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(trimCurve, 32, 0.022, 8, false),
+        warmBrassMat
+      )
+    );
+
+    // Lower golden brass coach filigree rail along outer side panel
+    const lowerTrimCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.56, 0.44, 1.08),
+      new THREE.Vector3(side * 0.56, 0.42, 0.0),
+      new THREE.Vector3(side * 0.56, 0.44, -1.28),
+    ]);
+    sledGroup.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(lowerTrimCurve, 16, 0.014, 6, false),
+        warmBrassMat
+      )
+    );
+
+    // Turned brass scroll finial at each upturned swan-neck runner tip
+    const finial = new THREE.Mesh(
+      new THREE.SphereGeometry(0.048, 10, 8),
+      warmBrassMat
+    );
+    finial.position.set(rx, 0.64, -1.72);
+    sledGroup.add(finial);
+
+    // Twin warm brass coach side lamps flanking the sculpted sleigh dashboard
+    const lampGroup = new THREE.Group();
+    lampGroup.position.set(side * 0.61, 0.89, -1.26);
+    const lampBracket = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.01, 0.01, 0.12, 6),
+      wroughtIronMat
+    );
+    lampBracket.rotation.z = side * 0.85;
+    lampBracket.position.set(-side * 0.04, -0.05, 0);
+    lampGroup.add(lampBracket);
+    const lampGlass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.042, 0.036, 0.11, 6),
+      coachLampGlassMat
+    );
+    lampGroup.add(lampGlass);
+    const lampCap = new THREE.Mesh(
+      new THREE.ConeGeometry(0.058, 0.055, 6),
+      warmBrassMat
+    );
+    lampCap.position.y = 0.075;
+    lampGroup.add(lampCap);
+    const lampBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048, 0.036, 0.03, 6),
+      warmBrassMat
+    );
+    lampBase.position.y = -0.068;
+    lampGroup.add(lampBase);
+    sledGroup.add(lampGroup);
+  }
+
+  // --- 1B-ii. SLEIGH FLOORBOARD, CURVED FRONT DASHBOARD, HIGH BACKREST & FUR BLANKET ---
+  // Under-deck wooden crossbeams + solid timber cabin floor
+  for (const sz of [-1.06, -0.02, 0.98]) {
+    const beam = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 0.055, 0.09),
+      sleighWalnutMat
+    );
+    beam.position.set(0, 0.31, sz);
+    sledGroup.add(beam);
+  }
+  const sledFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(1.04, 0.042, 2.52),
+    sleighWalnutMat
+  );
+  sledFloor.position.set(0, 0.34, -0.08);
+  sledGroup.add(sledFloor);
+
+  // Gracefully curved front mahogany snow-shield dashboard cowling
+  const dashGeo = new THREE.CylinderGeometry(
+    0.55,
+    0.55,
+    0.64,
+    18,
+    1,
+    true,
+    Math.PI * 0.72,
+    Math.PI * 0.56
+  );
+  dashGeo.rotateZ(Math.PI / 2);
+  const frontDash = new THREE.Mesh(dashGeo, sleighLacquerMat);
+  frontDash.material.side = THREE.DoubleSide;
+  frontDash.position.set(0, 0.62, -1.04);
+  frontDash.scale.set(1.62, 0.92, 0.96);
+  sledGroup.add(frontDash);
+
+  // Brass upper dashboard rim bar
+  const dashRimCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.55, 0.92, -1.54),
+    new THREE.Vector3(-0.30, 0.97, -1.58),
+    new THREE.Vector3(0, 0.99, -1.60),
+    new THREE.Vector3(0.30, 0.97, -1.58),
+    new THREE.Vector3(0.55, 0.92, -1.54),
+  ]);
+  sledGroup.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(dashRimCurve, 18, 0.024, 8, false),
+      warmBrassMat
+    )
+  );
+
+  // High curved mahogany rear coach backrest panel + brass crest rail
+  const rearPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(1.06, 0.62, 0.055),
+    sleighLacquerMat
+  );
+  rearPanel.position.set(0, 0.68, 1.06);
+  rearPanel.rotation.x = 0.24;
+  sledGroup.add(rearPanel);
+
+  const rearCrestCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.55, 0.98, 1.24),
+    new THREE.Vector3(-0.26, 1.04, 1.20),
+    new THREE.Vector3(0, 1.06, 1.18),
+    new THREE.Vector3(0.26, 1.04, 1.20),
+    new THREE.Vector3(0.55, 0.98, 1.24),
+  ]);
+  sledGroup.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(rearCrestCurve, 18, 0.026, 8, false),
+      warmBrassMat
+    )
+  );
+
+  // Plush crimson velvet bench cushion + draped realistic reindeer-fur pelt throw blanket!
+  const seatBenchBase = new THREE.Mesh(
+    new THREE.BoxGeometry(1.02, 0.22, 0.56),
+    sleighWalnutMat
+  );
+  seatBenchBase.position.set(0, 0.44, 0.24);
+  sledGroup.add(seatBenchBase);
+
+  const seatCushion = new THREE.Mesh(
+    new THREE.BoxGeometry(0.96, 0.085, 0.52),
+    sledVelvetMat
+  );
+  seatCushion.position.set(0, 0.56, 0.22);
+  sledGroup.add(seatCushion);
+
+  const furThrowSeat = new THREE.Mesh(
+    new THREE.BoxGeometry(0.92, 0.045, 0.54),
+    furPeltMat
+  );
+  furThrowSeat.position.set(0, 0.59, 0.24);
+  sledGroup.add(furThrowSeat);
+
+  const furThrowBack = new THREE.Mesh(
+    new THREE.BoxGeometry(0.88, 0.46, 0.055),
+    furPeltMat
+  );
+  furThrowBack.position.set(0, 0.76, 0.96);
+  furThrowBack.rotation.x = 0.24;
+  sledGroup.add(furThrowBack);
+
+  // Rolled winter wool travel blanket & strapped leather expedition chest on rear boot deck
+  const rearTrunk = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.26, 0.34),
+    leatherMat
+  );
+  rearTrunk.position.set(0, 0.49, 1.38);
+  sledGroup.add(rearTrunk);
+  for (const bx of [-0.20, 0.20]) {
+    const brassBand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.036, 0.275, 0.355),
+      warmBrassMat
+    );
+    brassBand.position.set(bx, 0.49, 1.38);
+    sledGroup.add(brassBand);
+  }
+  const rolledBlanket = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.095, 0.095, 0.72, 12),
+    shawlMat
+  );
+  rolledBlanket.rotation.z = Math.PI / 2;
+  rolledBlanket.position.set(0, 0.68, 1.34);
+  sledGroup.add(rolledBlanket);
+
+  // Front wooden evener / singletree pulling yoke bar + wrought iron clevis rings
+  const evenerBar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.036, 2.28, 10),
+    sleighWalnutMat
+  );
+  evenerBar.rotation.z = Math.PI / 2;
+  evenerBar.position.set(0, 0.50, -2.14);
+  sledGroup.add(evenerBar);
+
+  for (const side of [-1, 1]) {
+    const shaftBar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.024, 0.42, 8),
+      wroughtIronMat
+    );
+    shaftBar.rotation.x = Math.PI / 2;
+    shaftBar.position.set(side * 0.54, 0.50, -1.94);
+    sledGroup.add(shaftBar);
+
+    // Brass singletree hook rings for each reindeer's outer & inner pulling traces
+    for (const dx of [-0.26, 0.26]) {
+      const hookRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.036, 0.009, 6, 12),
+        warmBrassMat
+      );
+      hookRing.position.set(side * 0.84 + dx, 0.50, -2.18);
+      sledGroup.add(hookRing);
+    }
+  }
+
+  // Front bow lantern mount on the sleigh prow
+  const sledPostMount = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.10, 0.24),
+    wroughtIronMat
+  );
+  sledPostMount.position.set(0, 0.50, -1.72);
+  sledGroup.add(sledPostMount);
+
+  // Warm coach-lamp fill light illuminating the 2 harnessed reindeer ahead!
+  const reindeerLampLight = new THREE.PointLight(0xffbe6a, 0, 14, 1.45);
+  reindeerLampLight.position.set(0, 1.15, -2.65);
+  sledGroup.add(reindeerLampLight);
+
+  // --- 1B-iii. TWO ANATOMICALLY SCULPTED, FUR-TEXTURED, ANIMATED ARCTIC REINDEER ---
+  interface ReindeerLegRig {
+    hipPivot: THREE.Group;
+    kneePivot: THREE.Group;
+    isFront: boolean;
+    side: -1 | 1;
+  }
+  interface ReindeerRig {
+    root: THREE.Group;
+    bodyPivot: THREE.Group;
+    neckPivot: THREE.Group;
+    headPivot: THREE.Group;
+    tailMesh: THREE.Mesh;
+    legs: ReindeerLegRig[];
+    harnessLeftAnchor: THREE.Object3D;
+    harnessRightAnchor: THREE.Object3D;
+    bridleAnchor: THREE.Object3D;
+    traceLeftMesh: THREE.Mesh;
+    traceRightMesh: THREE.Mesh;
+    sleighTraceLeftAnchor: THREE.Vector3;
+    sleighTraceRightAnchor: THREE.Vector3;
+    side: -1 | 1;
+    phaseOffset: number;
+  }
+
+  // Helper to loft smooth organic anatomical torso / neck / head geometry along local Z
+  const buildOrganicLoft = (
+    length: number,
+    segsZ: number,
+    segsR: number,
+    profile: (t: number) => { rx: number; ryTop: number; ryBot: number; yC: number }
+  ): THREE.BufferGeometry => {
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let iz = 0; iz <= segsZ; iz++) {
+      const t = iz / segsZ;
+      const z = (t - 0.5) * length;
+      const p = profile(t);
+      for (let ir = 0; ir <= segsR; ir++) {
+        const a = (ir / segsR) * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        pos.push(ca * p.rx, p.yC + sa * (sa >= 0 ? p.ryTop : p.ryBot), z);
+        uv.push(t * 1.4, ir / segsR);
+      }
+    }
+    const stride = segsR + 1;
+    for (let iz = 0; iz < segsZ; iz++) {
+      for (let ir = 0; ir < segsR; ir++) {
+        const a = iz * stride + ir;
+        const b = a + 1;
+        const c = (iz + 1) * stride + ir;
+        const d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+
+  // Shared anatomical lofted reindeer torso (facing -Z, ~1.48u long)
+  const reindeerTorsoGeo = buildOrganicLoft(1.48, 22, 16, (t) => {
+    // t=0 front chest (-Z) -> t=0.28 muscular withers -> t=0.62 taut waist -> t=0.84 rounded rump -> t=1 tail base
+    const env = Math.pow(Math.sin(Math.max(0.01, Math.min(0.99, t)) * Math.PI), 0.52);
+    const chestBulge = Math.exp(-Math.pow((t - 0.22) * 4.4, 2)) * 0.11;
+    const rumpBulge = Math.exp(-Math.pow((t - 0.80) * 5.0, 2)) * 0.08;
+    const waistDip = Math.exp(-Math.pow((t - 0.56) * 5.2, 2)) * 0.045;
+    const rx = Math.max(0.04, 0.27 * env + chestBulge * 0.45 + rumpBulge * 0.5 - waistDip);
+    const ryTop = Math.max(0.04, 0.26 * env + chestBulge * 0.72 + rumpBulge * 0.45);
+    const ryBot = Math.max(0.04, 0.29 * env + chestBulge * 0.52 - waistDip * 1.3);
+    const yC = Math.sin(t * Math.PI) * 0.04;
+    return { rx, ryTop, ryBot, yC };
+  });
+
+  // Shared arched winter caribou neck rising seamlessly from muscular chest (t=1, +Z) up into head (t=0, -Z)
+  const reindeerNeckGeo = buildOrganicLoft(0.76, 16, 14, (t) => {
+    // t=0 is head end (-Z), t=1 is chest/withers end (+Z)
+    const thickness = 0.58 + Math.pow(t, 0.85) * 0.62;
+    const throatMane = Math.sin(t * Math.PI) * 0.055;
+    return {
+      rx: 0.165 * thickness,
+      ryTop: 0.155 * thickness,
+      ryBot: 0.215 * thickness + throatMane,
+      yC: (1.0 - t) * 0.38,
+    };
+  });
+  reindeerNeckGeo.translate(0, 0.0, -0.22);
+
+  // Sculpted tapered reindeer head (brow -> tapered bridge -> velvety muzzle)
+  const reindeerHeadGeo = buildOrganicLoft(0.50, 14, 12, (t) => {
+    // t=0 nose tip (-Z) -> t=0.62 brow -> t=1 occiput (+Z)
+    const snout = Math.pow(Math.sin(Math.max(0.02, Math.min(0.98, t)) * Math.PI), 0.65);
+    const brow = Math.exp(-Math.pow((t - 0.64) * 4.5, 2)) * 0.055;
+    return {
+      rx: Math.max(0.028, 0.095 * snout + brow * 0.7),
+      ryTop: Math.max(0.028, 0.085 * snout + brow),
+      ryBot: Math.max(0.025, 0.082 * snout),
+      yC: (t - 0.5) * 0.08,
+    };
+  });
+
+  const buildBranchingAntler = (side: -1 | 1): THREE.Group => {
+    const ag = new THREE.Group();
+    const s = side;
+    // Main sweeping caribou antler beam (sweeps backward, outward, then forward & upward!)
+    const mainCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.045, 0.0, 0.0),
+      new THREE.Vector3(s * 0.12, 0.18, 0.11),
+      new THREE.Vector3(s * 0.24, 0.38, 0.18),
+      new THREE.Vector3(s * 0.32, 0.58, 0.08),
+      new THREE.Vector3(s * 0.28, 0.74, -0.09),
+    ]);
+    ag.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(mainCurve, 18, 0.017, 6, false),
+        antlerMat
+      )
+    );
+    // Iconic forward-sweeping reindeer brow tine (over forehead)
+    const browCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.08, 0.10, 0.06),
+      new THREE.Vector3(s * 0.09, 0.16, -0.08),
+      new THREE.Vector3(s * 0.05, 0.19, -0.22),
+    ]);
+    ag.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(browCurve, 10, 0.011, 5, false),
+        antlerMat
+      )
+    );
+    // Mid forward bez-tine
+    const midCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.19, 0.30, 0.16),
+      new THREE.Vector3(s * 0.22, 0.42, -0.02),
+      new THREE.Vector3(s * 0.18, 0.51, -0.15),
+    ]);
+    ag.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(midCurve, 10, 0.011, 5, false),
+        antlerMat
+      )
+    );
+    // Upper palmated crown forks (2 tines)
+    const crownA = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.30, 0.52, 0.11),
+      new THREE.Vector3(s * 0.38, 0.68, 0.14),
+      new THREE.Vector3(s * 0.41, 0.78, 0.07),
+    ]);
+    ag.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(crownA, 8, 0.009, 5, false),
+        antlerMat
+      )
+    );
+    const crownB = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.31, 0.62, 0.02),
+      new THREE.Vector3(s * 0.36, 0.75, -0.06),
+    ]);
+    ag.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(crownB, 6, 0.008, 5, false),
+        antlerMat
+      )
+    );
+    return ag;
+  };
+
+  const buildReindeer = (side: -1 | 1, phaseOffset: number): ReindeerRig => {
+    const rRoot = new THREE.Group();
+    rRoot.position.set(side * 0.92, 0, -3.85);
+    rRoot.scale.setScalar(1.26);
+    sledGroup.add(rRoot);
+
+    // Body pivot at shoulder/chest height (~0.98u above snow)
+    const bodyPivot = new THREE.Group();
+    bodyPivot.position.set(0, 0.98, 0);
+    rRoot.add(bodyPivot);
+
+    // Sculpted fur torso
+    const torso = new THREE.Mesh(reindeerTorsoGeo, reindeerCoatMat);
+    bodyPivot.add(torso);
+
+    // Frosted pale winter caribou rump patch & fluffy short lifted tail
+    const rumpPatch = new THREE.Mesh(
+      new THREE.SphereGeometry(0.19, 12, 10),
+      reindeerManeMat
+    );
+    rumpPatch.scale.set(0.92, 0.88, 0.65);
+    rumpPatch.position.set(0, 0.02, 0.68);
+    bodyPivot.add(rumpPatch);
+
+    const tailMesh = new THREE.Mesh(
+      new THREE.ConeGeometry(0.055, 0.22, 8),
+      reindeerManeMat
+    );
+    tailMesh.rotation.x = Math.PI * 0.68;
+    tailMesh.position.set(0, 0.09, 0.78);
+    bodyPivot.add(tailMesh);
+
+    // Softly feathered radial snow contact shadow grounded directly beneath the galloping reindeer
+    const deerShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.1, 1.9),
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec2 vUv;
+          void main() {
+            vec2 p = (vUv - 0.5) * 2.0;
+            float r2 = dot(p, p);
+            if (r2 > 1.0) discard;
+            float a = exp(-r2 * 4.2) * (1.0 - r2) * 0.13;
+            gl_FragColor = vec4(0.05, 0.10, 0.19, a);
+          }
+        `,
+      })
+    );
+    deerShadow.rotation.x = -Math.PI / 2;
+    deerShadow.position.set(0, 0.025, 0.0);
+    rRoot.add(deerShadow);
+
+    // Arched winter neck + thick pale frosted caribou throat mane ruff
+    const neckPivot = new THREE.Group();
+    neckPivot.position.set(0, 0.10, -0.50);
+    bodyPivot.add(neckPivot);
+
+    const neckMesh = new THREE.Mesh(reindeerNeckGeo, reindeerManeMat);
+    neckPivot.add(neckMesh);
+
+    const chestRuff = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 12, 10),
+      reindeerManeMat
+    );
+    chestRuff.scale.set(0.90, 1.12, 1.08);
+    chestRuff.position.set(0, -0.02, -0.04);
+    neckPivot.add(chestRuff);
+
+    // Sculpted reindeer head, dark velvety muzzle, eyes, pointed ears & branching antlers
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 0.38, -0.52);
+    neckPivot.add(headPivot);
+
+    const headMesh = new THREE.Mesh(reindeerHeadGeo, reindeerCoatMat);
+    headMesh.position.set(0, -0.02, -0.18);
+    headMesh.rotation.x = 0.22;
+    headPivot.add(headMesh);
+
+    const muzzle = new THREE.Mesh(
+      new THREE.SphereGeometry(0.068, 10, 8),
+      reindeerMuzzleMat
+    );
+    muzzle.scale.set(0.95, 0.82, 1.15);
+    muzzle.position.set(0, -0.08, -0.40);
+    headPivot.add(muzzle);
+
+    for (const es of [-1, 1] as const) {
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(0.022, 8, 6),
+        eyeGlossMat
+      );
+      eye.position.set(es * 0.085, 0.025, -0.14);
+      headPivot.add(eye);
+
+      // Alert pointed reindeer ears
+      const ear = new THREE.Mesh(
+        new THREE.ConeGeometry(0.036, 0.17, 7),
+        reindeerCoatMat
+      );
+      ear.scale.set(0.65, 1.0, 0.85);
+      ear.position.set(es * 0.11, 0.12, 0.04);
+      ear.rotation.z = -es * 0.72;
+      ear.rotation.x = -0.18;
+      headPivot.add(ear);
+
+      // Majestic multi-tine branching antlers!
+      const antler = buildBranchingAntler(es);
+      antler.position.set(es * 0.03, 0.11, -0.02);
+      headPivot.add(antler);
+    }
+
+    // Leather headstall bridle + brass bit rings & rein anchor point
+    const bridleNoseband = new THREE.Mesh(
+      new THREE.TorusGeometry(0.072, 0.011, 6, 14),
+      harnessRedMat
+    );
+    bridleNoseband.position.set(0, -0.055, -0.32);
+    headPivot.add(bridleNoseband);
+
+    const bridleAnchor = new THREE.Object3D();
+    bridleAnchor.position.set(-side * 0.08, -0.055, -0.29);
+    headPivot.add(bridleAnchor);
+
+    // Crimson leather chest collar + saddle girth + gleaming golden brass sleigh jingle bells!
+    const chestCollar = new THREE.Mesh(
+      new THREE.TorusGeometry(0.245, 0.028, 8, 18),
+      harnessRedMat
+    );
+    chestCollar.scale.set(0.92, 1.16, 1.0);
+    chestCollar.rotation.x = 0.42;
+    chestCollar.position.set(0, 0.04, -0.54);
+    bodyPivot.add(chestCollar);
+
+    const saddleGirth = new THREE.Mesh(
+      new THREE.TorusGeometry(0.285, 0.026, 8, 20),
+      harnessRedMat
+    );
+    saddleGirth.scale.set(0.96, 1.08, 1.0);
+    saddleGirth.position.set(0, 0.01, -0.14);
+    bodyPivot.add(saddleGirth);
+
+    // 7 gleaming solid-brass jingle bells ringing around each reindeer's leather collar!
+    for (let b = 0; b < 7; b++) {
+      const ba = -Math.PI * 0.72 + (b / 6) * Math.PI * 1.44;
+      const bell = new THREE.Mesh(
+        new THREE.SphereGeometry(0.026, 8, 6),
+        warmBrassMat
+      );
+      bell.position.set(
+        Math.sin(ba) * 0.245,
+        0.04 + Math.cos(ba) * 0.285,
+        -0.54 + Math.cos(ba) * 0.11
+      );
+      bodyPivot.add(bell);
+    }
+
+    // Trace harness ring anchors on left & right shoulders
+    const harnessLeftAnchor = new THREE.Object3D();
+    harnessLeftAnchor.position.set(-0.26, -0.02, -0.36);
+    bodyPivot.add(harnessLeftAnchor);
+
+    const harnessRightAnchor = new THREE.Object3D();
+    harnessRightAnchor.position.set(0.26, -0.02, -0.36);
+    bodyPivot.add(harnessRightAnchor);
+
+    // 4 Articulated Legs (upper muscular thigh/shoulder + knee/hock joint + slender shin + cloven hoof)
+    const legs: ReindeerLegRig[] = [];
+    const legSpecs: Array<{ isFront: boolean; ls: -1 | 1; x: number; y: number; z: number }> = [
+      { isFront: true, ls: -1, x: -0.17, y: -0.10, z: -0.46 },
+      { isFront: true, ls: 1, x: 0.17, y: -0.10, z: -0.46 },
+      { isFront: false, ls: -1, x: -0.18, y: -0.08, z: 0.50 },
+      { isFront: false, ls: 1, x: 0.18, y: -0.08, z: 0.50 },
+    ];
+    for (const sp of legSpecs) {
+      const hipPivot = new THREE.Group();
+      hipPivot.position.set(sp.x, sp.y, sp.z);
+      bodyPivot.add(hipPivot);
+
+      const upperLen = sp.isFront ? 0.42 : 0.45;
+      const upperLeg = new THREE.Mesh(
+        new THREE.CapsuleGeometry(sp.isFront ? 0.068 : 0.082, upperLen - 0.10, 6, 10),
+        reindeerCoatMat
+      );
+      upperLeg.position.set(0, -upperLen * 0.5, 0);
+      hipPivot.add(upperLeg);
+
+      const kneePivot = new THREE.Group();
+      kneePivot.position.set(0, -upperLen, 0);
+      hipPivot.add(kneePivot);
+
+      const lowerLen = 0.44;
+      const lowerShin = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.042, lowerLen - 0.08, 5, 8),
+        reindeerCoatMat
+      );
+      lowerShin.position.set(0, -lowerLen * 0.5, 0);
+      kneePivot.add(lowerShin);
+
+      // Pale winter fur fetlock tuft right above the dark cloven hoof
+      const fetlock = new THREE.Mesh(
+        new THREE.SphereGeometry(0.048, 8, 6),
+        reindeerManeMat
+      );
+      fetlock.position.set(0, -lowerLen + 0.03, 0);
+      kneePivot.add(fetlock);
+
+      const hoof = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.038, 0.052, 0.065, 8),
+        hoofMat
+      );
+      hoof.position.set(0, -lowerLen - 0.02, -0.015);
+      kneePivot.add(hoof);
+
+      legs.push({ hipPivot, kneePivot, isFront: sp.isFront, side: sp.ls });
+    }
+
+    // Dynamic leather pulling trace straps connecting this reindeer's collar back to the sleigh evener bar!
+    const traceLeftMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, 1.0, 6),
+      leatherMat
+    );
+    const traceRightMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, 1.0, 6),
+      leatherMat
+    );
+    sledGroup.add(traceLeftMesh, traceRightMesh);
+
+    return {
+      root: rRoot,
+      bodyPivot,
+      neckPivot,
+      headPivot,
+      tailMesh,
+      legs,
+      harnessLeftAnchor,
+      harnessRightAnchor,
+      bridleAnchor,
+      traceLeftMesh,
+      traceRightMesh,
+      sleighTraceLeftAnchor: new THREE.Vector3(side * 0.84 - 0.26, 0.50, -2.18),
+      sleighTraceRightAnchor: new THREE.Vector3(side * 0.84 + 0.26, 0.50, -2.18),
+      side,
+      phaseOffset,
+    };
+  };
+
+  // Left & Right harnessed Arctic Reindeer pulling the Nordic wooden sleigh (natural offset gallop cadence!)
+  const reindeerTeam: ReindeerRig[] = [
+    buildReindeer(-1, 0.0),
+    buildReindeer(1, 1.48),
+  ];
+
+  // Dynamic leather steering reins running all the way from the traveler's hands forward to the 2 reindeer bridles!
+  const reinMeshes: THREE.Mesh[] = [];
+  for (let i = 0; i < 2; i++) {
+    const rein = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.011, 0.011, 1.0, 6),
+      leatherMat
+    );
+    sledGroup.add(rein);
+    reinMeshes.push(rein);
+  }
+
+  // Subtle low-luminance powdery snow wisps behind the twin steel ski runners (zero glare or bloom blowout!)
+  const snowSprayGeo = new THREE.PlaneGeometry(2.4, 4.2, 1, 1);
+  snowSprayGeo.rotateX(-Math.PI / 2);
+  const snowSprayMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIntensity;
+      varying vec2 vUv;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+      void main() {
+        if (uIntensity < 0.01) discard;
+        // Delicate moonlit snow-dust wisps behind the two steel runners only (never bright white beams!)
+        float trail = vUv.y;
+        float spread = 0.22 + trail * 0.06;
+        float dLeft = abs(vUv.x - (0.5 - spread));
+        float dRight = abs(vUv.x - (0.5 + spread));
+        float runnerPlume = exp(-dLeft * dLeft * 260.0) + exp(-dRight * dRight * 260.0);
+        float cloud = noise(vec2(vUv.x * 11.0, vUv.y * 9.5 - uTime * 3.8)) * 0.65
+          + noise(vec2(vUv.x * 24.0, vUv.y * 19.0 - uTime * 6.4)) * 0.35;
+        float wispMask = smoothstep(0.38, 0.82, cloud);
+        float fadeLen = smoothstep(0.18, 0.36, trail) * (1.0 - smoothstep(0.62, 0.96, trail));
+        float alpha = clamp(runnerPlume * wispMask * fadeLen * uIntensity * 0.14, 0.0, 0.14);
+        if (alpha < 0.008) discard;
+        vec3 col = mix(vec3(0.28, 0.38, 0.52), vec3(0.44, 0.56, 0.70), cloud);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+  const snowSprayMesh = new THREE.Mesh(snowSprayGeo, snowSprayMat);
+  snowSprayMesh.position.set(0, 0.04, 1.85);
+  snowSprayMesh.renderOrder = 2;
+  sledGroup.add(snowSprayMesh);
+
+  // Silky sparkling frost-mist halo enveloping the craft right during the boat <-> sleigh morph!
+  const morphMistGeo = new THREE.PlaneGeometry(4.4, 7.2, 1, 1);
+  morphMistGeo.rotateX(-Math.PI / 2);
+  const morphMistMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uStrength: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uStrength;
+      varying vec2 vUv;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      void main() {
+        if (uStrength < 0.005) discard;
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        float ring = exp(-pow((r - 0.52) * 3.1, 2.0)) + exp(-r * r * 3.8) * 0.55;
+        float swirl = 0.55 + 0.45 * sin(atan(p.y, p.x) * 5.0 + uTime * 3.6 - r * 5.0);
+        float spark = smoothstep(0.92, 0.995, hash(floor(vUv * 42.0 + vec2(0.0, floor(uTime * 6.0)))));
+        float alpha = clamp((ring * swirl * 0.52 + spark * ring * 0.45) * uStrength, 0.0, 0.85);
+        if (alpha < 0.008) discard;
+        vec3 col = mix(vec3(0.68, 0.86, 1.0), vec3(0.96, 0.99, 1.0), spark);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const morphMistMesh = new THREE.Mesh(morphMistGeo, morphMistMat);
+  morphMistMesh.position.set(0, 0.24, -1.35);
+  morphMistMesh.renderOrder = 3;
+  boatPivot.add(morphMistMesh);
+  disposables.push(
+    reindeerTorsoGeo,
+    reindeerNeckGeo,
+    reindeerHeadGeo,
+    snowSprayGeo,
+    snowSprayMat,
+    morphMistGeo,
+    morphMistMat
+  );
 
   // =========================================================================
   // 2. CURVED BOW LANTERN POST + WARM SHIP LANTERN + REAL POINTLIGHT
@@ -735,20 +1744,20 @@ export function createRowboatWithTraveler(
   boatPivot.add(interiorGlowLight);
 
   // =========================================================================
-  // 3. TWIN ARTICULATED WOODEN OARS
+  // 3. TWIN ARTICULATED WOODEN OARS (inside boatHullGroup so they retract smoothly for sled!)
   // =========================================================================
   const leftOarPivot = new THREE.Group();
   leftOarPivot.position.set(-oarlockX, oarlockY + 0.055, oarlockZ);
   const leftOar = createCarvedOar(oarWoodMat, trimWoodMat);
   leftOarPivot.add(leftOar);
-  boatPivot.add(leftOarPivot);
+  boatHullGroup.add(leftOarPivot);
 
   const rightOarPivot = new THREE.Group();
   rightOarPivot.position.set(oarlockX, oarlockY + 0.055, oarlockZ);
   const rightOar = createCarvedOar(oarWoodMat, trimWoodMat);
   rightOar.scale.x = -1; // Mirror cleanly for starboard side
   rightOarPivot.add(rightOar);
-  boatPivot.add(rightOarPivot);
+  boatHullGroup.add(rightOarPivot);
 
   // =========================================================================
   // 4. REALISTIC SEATED HUMAN TRAVELER (FACING FORWARD ALONG -Z)
@@ -963,10 +1972,14 @@ export function createRowboatWithTraveler(
   boatPivot.add(leftOarSplash, rightOarSplash);
   disposables.push(wakeGeo, wakeMat, oarSplashGeo, oarSplashMat);
 
-  // Scratch vectors & quaternions for zero-GC arm IK every frame
+  // Scratch vectors & quaternions for zero-GC arm IK, reindeer gallop & leather traces/reins
   const _upY = new THREE.Vector3(0, 1, 0);
   const _gripLocal = new THREE.Vector3();
   const _gripInTorso = new THREE.Vector3();
+  const _sledGripInTorso = new THREE.Vector3();
+  const _handInSled = new THREE.Vector3();
+  const _anchorInSled = new THREE.Vector3();
+  const _deerWorldPos = new THREE.Vector3();
   const _elbowPos = new THREE.Vector3();
   const _segMid = new THREE.Vector3();
   const _segDir = new THREE.Vector3();
@@ -975,7 +1988,8 @@ export function createRowboatWithTraveler(
   const orientSegment = (
     mesh: THREE.Mesh,
     a: THREE.Vector3,
-    b: THREE.Vector3
+    b: THREE.Vector3,
+    scaleLength = false
   ) => {
     _segMid.addVectors(a, b).multiplyScalar(0.5);
     _segDir.subVectors(b, a);
@@ -985,89 +1999,262 @@ export function createRowboatWithTraveler(
       _quat.setFromUnitVectors(_upY, _segDir);
       mesh.position.copy(_segMid);
       mesh.quaternion.copy(_quat);
+      if (scaleLength) {
+        mesh.scale.set(1, len, 1);
+      }
     }
   };
 
-  const update = (pose: BoatPose, elapsed: number) => {
+  const update = (pose: BoatPose, elapsed: number, glacierFactor = 0) => {
     root.visible = pose.visibleAlpha > 0.02;
     if (!root.visible) return;
 
-    root.position.set(pose.x, pose.y, pose.z);
-    // Align yaw cleanly with river direction, pitch with swells/waterfalls, roll with rowing rhythm
-    root.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
+    // Smooth cross-morph factor [0 = wooden rowboat on water, 1 = Nordic wooden sleigh + 2 reindeer on snow]
+    const sledBlend = THREE.MathUtils.smoothstep(glacierFactor, 0.14, 0.72);
+    const boatWeight = 1 - THREE.MathUtils.smoothstep(sledBlend, 0.0, 0.76);
+    const sledWeight = THREE.MathUtils.smoothstep(sledBlend, 0.22, 1.0);
+    const morphSparkle = Math.pow(Math.sin(sledBlend * Math.PI), 1.45);
 
-    // Warm subtle candle-flame flicker inside the bow lantern
+    // Subtle lift when resting on steel ski runners above packed snow
+    root.position.set(pose.x, pose.y + sledBlend * 0.06, pose.z);
+    // Align sleigh pitch directly with the true alpine snow hill slope so runners never clip into uphill snow!
+    const snowSlopePitch = Math.atan2(
+      getWaterSurfaceY(pose.z - 1.35) - getWaterSurfaceY(pose.z + 1.35),
+      2.7
+    );
+    const sledCarveRoll = Math.sin(elapsed * 0.95) * 0.028 * sledBlend;
+    root.rotation.set(
+      THREE.MathUtils.lerp(pose.pitch, snowSlopePitch, sledBlend),
+      pose.yaw,
+      pose.roll * (1 - sledBlend * 0.5) + sledCarveRoll,
+      'YXZ'
+    );
+
+    // Raise traveler smoothly onto the plush fur-covered sleigh seat bench during morph
+    traveler.position.set(0, 0.37 + sledBlend * 0.20, 0.16 + sledBlend * 0.06);
+
+    // Smooth boat hull dissolve / retraction <-> Nordic wooden sleigh & 2 reindeer emergence
+    boatHullGroup.visible = boatWeight > 0.015;
+    if (boatHullGroup.visible) {
+      boatHullGroup.position.y = -(1 - boatWeight) * 0.24;
+      boatHullGroup.scale.set(
+        0.72 + 0.28 * boatWeight,
+        0.18 + 0.82 * boatWeight,
+        0.84 + 0.16 * boatWeight
+      );
+    }
+
+    sledGroup.visible = sledWeight > 0.015;
+    if (sledGroup.visible) {
+      sledGroup.position.y = -(1 - sledWeight) * 0.18;
+      sledGroup.scale.set(
+        0.82 + 0.18 * sledWeight,
+        0.28 + 0.72 * sledWeight,
+        0.86 + 0.14 * sledWeight
+      );
+    }
+
+    // Silky crystalline snow-mist burst wrapping the craft smoothly mid-morph
+    morphMistMesh.visible = morphSparkle > 0.01;
+    morphMistMat.uniforms.uTime.value = elapsed;
+    morphMistMat.uniforms.uStrength.value = morphSparkle * pose.visibleAlpha;
+
+    // Warm subtle candle-flame flicker inside the bow lantern & sleigh coach lamps
     const flicker =
       1.0 +
       Math.sin(elapsed * 7.4) * 0.055 +
       Math.cos(elapsed * 13.1) * 0.035;
     lanternLight.intensity = 10.8 * flicker * pose.visibleAlpha;
     interiorGlowLight.intensity = 2.5 * flicker * pose.visibleAlpha;
+    reindeerLampLight.intensity = 9.5 * sledWeight * flicker * pose.visibleAlpha;
     lanternGlassMat.emissiveIntensity = 2.45 * flicker;
+    coachLampGlassMat.emissiveIntensity = 2.25 * flicker;
     lanternHalo.scale.setScalar(1.42 + (flicker - 1.0) * 0.65);
 
-    // Gentle lantern pendulum swing responding to boat roll & forward momentum
+    // Gentle lantern pendulum swing responding to craft roll & forward momentum
     lanternGroup.rotation.z = -pose.roll * 1.35 + Math.sin(elapsed * 2.3) * 0.04;
     lanternGroup.rotation.x = -pose.pitch * 0.8 + Math.cos(elapsed * 1.9) * 0.03;
 
-    // Realistic asymmetric rowing cadence: deeper power-stroke pull vs lifted feathered recovery;
-    // during a waterfall plunge, cleanly tuck & raise both oars while the traveler braces back!
+    // Realistic asymmetric rowing cadence smoothly yielding to stowed oars during sleigh transition
     const pFactor = pose.plungeFactor;
+    const stowFactor = Math.max(pFactor, sledBlend);
     const phase = pose.rowingPhase;
-    // Skew phase slightly so the water-pull half-stroke feels fuller and deliberate
     const warpedPhase = phase - 0.22 * Math.sin(phase);
-    const sweep = Math.sin(warpedPhase) * (1 - pFactor * 0.9);
-    const dip = Math.cos(warpedPhase) * (1 - pFactor * 0.9);
-    // Feather the oar blade flat during recovery (dip < 0), square it vertically in the water on pull (dip > 0)
+    const sweep = Math.sin(warpedPhase) * (1 - stowFactor * 0.92);
+    const dip = Math.cos(warpedPhase) * (1 - stowFactor * 0.92);
     const featherRoll =
-      THREE.MathUtils.smoothstep(-dip, -0.15, 0.45) * 0.72 * (1 - pFactor);
+      THREE.MathUtils.smoothstep(-dip, -0.15, 0.45) * 0.72 * (1 - stowFactor);
 
-    const leftYaw = sweep * 0.38 - pFactor * 0.72;
-    const leftRoll = 0.25 - dip * 0.17 - pFactor * 0.22;
+    const leftYaw = sweep * 0.38 - stowFactor * 0.88;
+    const leftRoll = 0.25 - dip * 0.17 - stowFactor * 0.24;
     leftOarPivot.rotation.set(featherRoll, leftYaw, leftRoll);
     rightOarPivot.rotation.set(featherRoll, -leftYaw, -leftRoll);
 
-    // Authentic rowing torso drive (lean forward on catch/recovery, lean confidently back on power pull)
-    torsoPivot.rotation.x = -0.05 - sweep * 0.115 + pFactor * 0.26;
-    headPivot.rotation.y = Math.sin(elapsed * 0.38) * 0.24 * (1 - pFactor * 0.75);
-    headPivot.rotation.x =
-      0.04 + Math.sin(elapsed * 0.55) * 0.06 - pFactor * 0.22;
+    // Ground & animate the 2 harnessed Arctic Reindeer directly atop the real alpine snow surface ahead of the sleigh!
+    if (sledGroup.visible) {
+      root.updateMatrixWorld(true);
+      const gallopSpeed = 6.4;
+      const leadDist = 3.85;
+      const deerWorldZ = pose.z - leadDist;
+      const deerCenterX = getPathCenterX(deerWorldZ);
+      const deerGroundY = getWaterSurfaceY(deerWorldZ);
+      const deerTrackYaw = Math.atan2(
+        getPathCenterX(deerWorldZ + 0.9) - getPathCenterX(deerWorldZ - 0.9),
+        1.8
+      );
+      const deerSlopePitch = Math.atan2(
+        getWaterSurfaceY(deerWorldZ - 0.9) - getWaterSurfaceY(deerWorldZ + 0.9),
+        1.8
+      );
 
-    // Keep both hands & forearms naturally gripping the moving wooden oar handles!
+      // Position warm reindeer rim light right above & behind the galloping pair on the actual climbed hill!
+      _deerWorldPos.set(deerCenterX, deerGroundY + 1.55, deerWorldZ + 1.25);
+      sledGroup.worldToLocal(_deerWorldPos);
+      reindeerLampLight.position.copy(_deerWorldPos);
+
+      for (let r = 0; r < reindeerTeam.length; r++) {
+        const deer = reindeerTeam[r];
+        const gPhase = elapsed * gallopSpeed + deer.phaseOffset;
+
+        // Place each reindeer flush on top of the exact snow elevation & track centerline!
+        _deerWorldPos.set(
+          deerCenterX + deer.side * 0.96,
+          deerGroundY + 0.06,
+          deerWorldZ
+        );
+        sledGroup.worldToLocal(_deerWorldPos);
+        deer.root.position.copy(_deerWorldPos);
+        deer.root.rotation.set(
+          deerSlopePitch - snowSlopePitch,
+          deerTrackYaw - pose.yaw,
+          0,
+          'YXZ'
+        );
+
+        // Vertical stride spring & forward-back body pitch as the reindeer charges up the snow slope
+        const strideLift = Math.abs(Math.sin(gPhase)) * 0.085;
+        deer.bodyPivot.position.y = 0.96 + strideLift;
+        deer.bodyPivot.rotation.x = Math.sin(gPhase + 0.45) * 0.075;
+        deer.bodyPivot.rotation.y = Math.sin(elapsed * 0.95 + r * 0.6) * 0.045;
+        deer.bodyPivot.rotation.z = -sledCarveRoll * 0.8 + Math.cos(gPhase) * 0.025;
+
+        // Arched neck bob & alert head nod responding to each bound
+        deer.neckPivot.rotation.x = -0.05 + Math.sin(gPhase - 0.6) * 0.07;
+        deer.headPivot.rotation.x = 0.06 - Math.sin(gPhase - 0.8) * 0.08;
+        deer.headPivot.rotation.y = Math.sin(elapsed * 0.75 + r * 1.9) * 0.09;
+        deer.tailMesh.rotation.z = Math.sin(gPhase * 2.0) * 0.14;
+
+        // Articulated 4-leg gallop kinematics (front pair reaches together with slight lead; hind pair drives!)
+        for (let l = 0; l < deer.legs.length; l++) {
+          const leg = deer.legs[l];
+          const pairShift = leg.isFront ? 0.0 : Math.PI * 0.86;
+          const sideLead = leg.side < 0 ? 0.0 : 0.42;
+          const lp = gPhase + pairShift + sideLead;
+
+          const hipSwing = Math.sin(lp) * (leg.isFront ? 0.56 : 0.52);
+          leg.hipPivot.rotation.x = hipSwing;
+
+          // Knee bends cleanly backward on front legs during swing-forward; hock flexes on hind legs
+          const fold = Math.max(0, Math.cos(lp));
+          leg.kneePivot.rotation.x = leg.isFront
+            ? -0.14 - fold * 0.78
+            : 0.16 + fold * 0.58;
+        }
+      }
+    }
+
+    // Smooth posture blend: rhythmic rowing drive <-> poised sleigh driver gripping reindeer reins!
+    const rowingTorsoPitch = -0.05 - sweep * 0.115 + pFactor * 0.26;
+    const sledTorsoPitch = -0.10 + Math.sin(elapsed * 1.6) * 0.02;
+    torsoPivot.rotation.x = THREE.MathUtils.lerp(
+      rowingTorsoPitch,
+      sledTorsoPitch,
+      sledBlend
+    );
+    torsoPivot.rotation.z = sledCarveRoll * 1.4;
+    headPivot.rotation.y =
+      Math.sin(elapsed * 0.38) * 0.22 * (1 - pFactor * 0.75);
+    headPivot.rotation.x =
+      0.04 + Math.sin(elapsed * 0.55) * 0.05 - pFactor * 0.22 + sledBlend * 0.04;
+
+    // Smooth arm IK transition: gripping moving wooden oars <-> firmly holding twin reindeer steering reins!
     boatPivot.updateMatrixWorld(true);
-    for (const arm of arms) {
+
+    // Update all 4 dynamic leather pulling traces from the sleigh evener bar to each reindeer's harness rings!
+    if (sledGroup.visible) {
+      for (let r = 0; r < reindeerTeam.length; r++) {
+        const deer = reindeerTeam[r];
+        deer.harnessLeftAnchor.getWorldPosition(_anchorInSled);
+        sledGroup.worldToLocal(_anchorInSled);
+        orientSegment(deer.traceLeftMesh, deer.sleighTraceLeftAnchor, _anchorInSled, true);
+
+        deer.harnessRightAnchor.getWorldPosition(_anchorInSled);
+        sledGroup.worldToLocal(_anchorInSled);
+        orientSegment(deer.traceRightMesh, deer.sleighTraceRightAnchor, _anchorInSled, true);
+      }
+    }
+
+    for (let idx = 0; idx < arms.length; idx++) {
+      const arm = arms[idx];
       const oarPivot = arm.side < 0 ? leftOarPivot : rightOarPivot;
-      // Handle grip sits 0.54u inboard from the oarlock pivot
       _gripLocal.set(arm.side < 0 ? 0.52 : -0.52, 0, 0);
       oarPivot.localToWorld(_gripLocal);
       _gripInTorso.copy(_gripLocal);
       torsoPivot.worldToLocal(_gripInTorso);
 
+      // Sleigh driver hand grip: hands held confidently forward driving the twin reindeer team
+      const steerShift = Math.sin(elapsed * 0.95) * 0.032 * arm.side;
+      _sledGripInTorso.set(
+        arm.side * 0.24,
+        0.28 + steerShift * 0.4,
+        -0.46 + steerShift
+      );
+      _gripInTorso.lerp(_sledGripInTorso, sledBlend);
+
       // Natural slightly-dropped elbow bend outward & downward
       _elbowPos
         .addVectors(arm.shoulder, _gripInTorso)
         .multiplyScalar(0.5);
-      _elbowPos.x += arm.side * 0.09;
+      _elbowPos.x += arm.side * (0.09 - sledBlend * 0.02);
       _elbowPos.y -= 0.11;
-      _elbowPos.z += 0.06;
+      _elbowPos.z += 0.06 - sledBlend * 0.02;
 
       orientSegment(arm.upperArm, arm.shoulder, _elbowPos);
       orientSegment(arm.forearm, _elbowPos, _gripInTorso);
       arm.hand.position.copy(_gripInTorso);
+
+      // Keep both leather steering reins taut from the traveler's hands straight to each reindeer's bridle!
+      if (sledGroup.visible) {
+        _handInSled.copy(_gripInTorso);
+        torsoPivot.localToWorld(_handInSled);
+        sledGroup.worldToLocal(_handInSled);
+
+        reindeerTeam[idx].bridleAnchor.getWorldPosition(_anchorInSled);
+        sledGroup.worldToLocal(_anchorInSled);
+        orientSegment(reinMeshes[idx], _anchorInSled, _handInSled, true);
+      }
     }
 
+    // Fade liquid water wake & oar splashes smoothly to 0 as snow ski-spray fades in!
+    const waterAlpha = (1 - sledBlend) * pose.visibleAlpha;
+    wakeMesh.visible = waterAlpha > 0.015;
     wakeMat.uniforms.uTime.value = elapsed;
-    wakeMat.uniforms.uOpacity.value = pose.visibleAlpha;
+    wakeMat.uniforms.uOpacity.value = waterAlpha;
 
-    // Live expanding water splash ripples whenever the wooden oar blades dip & pull through the river!
     const splashCycle = (((warpedPhase / (Math.PI * 2)) % 1) + 1) % 1;
-    const dipStrength = Math.max(0, dip) * (1 - pFactor) * pose.visibleAlpha;
+    const dipStrength = Math.max(0, dip) * (1 - stowFactor) * waterAlpha;
     oarSplashMat.uniforms.uPhase.value = splashCycle;
     oarSplashMat.uniforms.uIntensity.value =
-      dipStrength * 0.85 + (1 - pFactor) * 0.18 * pose.visibleAlpha;
+      dipStrength * 0.85 + (1 - stowFactor) * 0.18 * waterAlpha;
     const splashZ = -0.18 + sweep * 0.58;
     leftOarSplash.position.z = splashZ;
     rightOarSplash.position.z = splashZ;
+    leftOarSplash.visible = waterAlpha > 0.02;
+    rightOarSplash.visible = waterAlpha > 0.02;
+
+    snowSprayMesh.visible = sledWeight > 0.04;
+    snowSprayMat.uniforms.uTime.value = elapsed;
+    snowSprayMat.uniforms.uIntensity.value = sledWeight * pose.visibleAlpha;
   };
 
   const dispose = () => {

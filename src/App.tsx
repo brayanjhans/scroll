@@ -45,9 +45,9 @@ const HERO_CHAPTERS: HeroChapter[] = [
     captionLine2: 'la corriente nunca deja de fluir.',
   },
   {
-    headline: 'Sube hacia el alba.',
+    headline: 'Camina hacia el atardecer.',
     captionLine1: 'Cada cuesta te regala la altura',
-    captionLine2: 'que merece tu horizonte.',
+    captionLine2: 'y un sol inmenso en tu horizonte.',
   },
   {
     headline: 'Traza tu propia órbita.',
@@ -85,7 +85,10 @@ export default function App() {
   const heroCopyRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ValleyEngine | null>(null);
   const introShownRef = useRef(false);
-  const chapterIndexRef = useRef(0);
+  const chapterIndexRef = useRef(-1);
+  const phraseEnteredAtRef = useRef<number>(0);
+  const userExplicitMuteRef = useRef(false);
+  const reduceMotionRef = useRef(false);
 
   const [loaded, setLoaded] = useState(false);
   const [uiVisible, setUiVisible] = useState(false);
@@ -104,6 +107,7 @@ export default function App() {
     const reduceMotion = window.matchMedia?.(
       '(prefers-reduced-motion: reduce)'
     ).matches;
+    reduceMotionRef.current = Boolean(reduceMotion);
 
     rootEl.dataset.chapter = '0';
 
@@ -118,6 +122,7 @@ export default function App() {
       onIntroDone: () => {
         if (!introShownRef.current) {
           introShownRef.current = true;
+          phraseEnteredAtRef.current = performance.now();
           setUiVisible(true);
         }
       },
@@ -131,22 +136,107 @@ export default function App() {
         if (chapterState.index !== chapterIndexRef.current) {
           chapterIndexRef.current = chapterState.index;
           rootEl.dataset.chapter = String(chapterState.index);
+          phraseEnteredAtRef.current = performance.now();
           setChapterIndex(chapterState.index);
-        }
-
-        const copyEl = heroCopyRef.current;
-        if (copyEl) {
-          copyEl.style.opacity = chapterState.opacity.toFixed(3);
-          if (!reduceMotion) {
-            copyEl.style.transform = `translate3d(0, ${chapterState.translateY.toFixed(1)}px, 0) scale(${chapterState.scale.toFixed(4)})`;
-          }
         }
       },
     });
 
     engineRef.current = engine;
 
+    // Smooth entry-only station phrase lifecycle:
+    // Fade in cleanly (0 -> 0.55s), stay readable (0.55s -> 3.45s), then dissolve to transparent (3.45s -> 4.95s) and disappear!
+    let rafId = 0;
+    const FADE_IN_MS = 550;
+    const HOLD_END_MS = 3450;
+    const FADE_OUT_MS = 1500;
+    const TOTAL_MS = HOLD_END_MS + FADE_OUT_MS;
+
+    const tickPhraseOpacity = (now: number) => {
+      const copyEl = heroCopyRef.current;
+      if (copyEl) {
+        if (!introShownRef.current || phraseEnteredAtRef.current <= 0) {
+          copyEl.style.opacity = '0';
+          copyEl.style.visibility = 'hidden';
+        } else {
+          const elapsedMs = Math.max(0, now - phraseEnteredAtRef.current);
+          let alpha = 0;
+          let yOffset = 0;
+          if (elapsedMs < FADE_IN_MS) {
+            const t = elapsedMs / FADE_IN_MS;
+            const eased = t * t * (3 - 2 * t);
+            alpha = eased;
+            yOffset = (1 - eased) * 16;
+          } else if (elapsedMs < HOLD_END_MS) {
+            alpha = 1;
+            yOffset = 0;
+          } else if (elapsedMs < TOTAL_MS) {
+            const t = (elapsedMs - HOLD_END_MS) / FADE_OUT_MS;
+            const eased = t * t * (3 - 2 * t);
+            alpha = 1 - eased;
+            yOffset = -eased * 14;
+          } else {
+            alpha = 0;
+            yOffset = -14;
+          }
+
+          copyEl.style.opacity = alpha.toFixed(3);
+          copyEl.style.visibility = alpha > 0.005 ? 'visible' : 'hidden';
+          if (!reduceMotionRef.current) {
+            const scale = 1 - (1 - alpha) * 0.025;
+            copyEl.style.transform = `translate3d(0, ${yOffset.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(tickPhraseOpacity);
+    };
+    rafId = window.requestAnimationFrame(tickPhraseOpacity);
+
+    // Keep the sound button 100% synchronized with the live Web Audio state (desktop & mobile)
+    engine.audioStore.setRunningChangeListener((running) => {
+      if (running) {
+        setSoundPlaying(true);
+        removeUnlockListeners();
+      } else if (userExplicitMuteRef.current) {
+        setSoundPlaying(false);
+      }
+    });
+
+    // Synchronous mobile-safe audio unlock on trusted user gestures (iOS Safari requires touchend/click!)
+    const tryUnlockAudio = (ev: Event) => {
+      if (userExplicitMuteRef.current) return;
+      const target = ev.target;
+      if (target instanceof Element && target.closest('#sound')) return;
+      const eng = engineRef.current;
+      if (!eng) return;
+      if (eng.audioStore.isAudioRunning()) {
+        setSoundPlaying(true);
+        removeUnlockListeners();
+        return;
+      }
+      const runningNow = eng.audioStore.unlockSync();
+      if (runningNow && !userExplicitMuteRef.current) {
+        setSoundPlaying(true);
+        removeUnlockListeners();
+      }
+    };
+
+    const removeUnlockListeners = () => {
+      window.removeEventListener('touchend', tryUnlockAudio, true);
+      window.removeEventListener('click', tryUnlockAudio, true);
+      window.removeEventListener('pointerup', tryUnlockAudio, true);
+      window.removeEventListener('keydown', tryUnlockAudio, true);
+    };
+
+    window.addEventListener('touchend', tryUnlockAudio, true);
+    window.addEventListener('click', tryUnlockAudio, true);
+    window.addEventListener('pointerup', tryUnlockAudio, true);
+    window.addEventListener('keydown', tryUnlockAudio, true);
+
     return () => {
+      window.cancelAnimationFrame(rafId);
+      removeUnlockListeners();
+      engine.audioStore.setRunningChangeListener(null);
       engine.dispose();
       engineRef.current = null;
     };
@@ -162,11 +252,16 @@ export default function App() {
       }
       const key = e.key.toLowerCase();
       if (key === 'h') {
-        setCleanView((prev) => !prev);
+        setCleanView((prev) => {
+          const next = !prev;
+          if (!next) phraseEnteredAtRef.current = performance.now();
+          return next;
+        });
       } else if (key === 'm') {
         const engine = engineRef.current;
-        if (engine && engine.audioStore.isInitialized) {
+        if (engine) {
           const muted = engine.audioStore.toggleMute();
+          userExplicitMuteRef.current = muted;
           setSoundPlaying(!muted);
         }
       }
@@ -178,9 +273,8 @@ export default function App() {
   const handleToggleSound = () => {
     const engine = engineRef.current;
     if (!engine) return;
-    const store = engine.audioStore;
-    if (!store.isInitialized) return;
-    const muted = store.toggleMute();
+    const muted = engine.audioStore.toggleMute();
+    userExplicitMuteRef.current = muted;
     setSoundPlaying(!muted);
   };
 
@@ -240,7 +334,13 @@ export default function App() {
             aria-pressed={cleanView}
             aria-label={cleanView ? 'Mostrar frases' : 'Ocultar frases'}
             title={cleanView ? 'Mostrar frases (H)' : 'Modo paisaje puro (H)'}
-            onClick={() => setCleanView((prev) => !prev)}
+            onClick={() =>
+              setCleanView((prev) => {
+                const next = !prev;
+                if (!next) phraseEnteredAtRef.current = performance.now();
+                return next;
+              })
+            }
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               {cleanView ? (

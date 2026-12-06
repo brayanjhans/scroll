@@ -27,8 +27,8 @@ float getCascadeElevation(float z) {
   float drop1 = smoothstep(0.083, 0.108, u);
   float drop2 = smoothstep(0.188, 0.219, u);
   float climb1 = smoothstep(0.346, 0.438, u);
-  float climb2 = smoothstep(0.438, 0.527, u);
-  float climb3 = smoothstep(0.527, 0.612, u);
+  float climb2 = smoothstep(0.438, 0.515, u);
+  float climb3 = smoothstep(0.515, 0.552, u);
   return 192.0 - 76.0 * drop1 - 116.0 * drop2 + 44.0 * climb1 + 72.0 * climb2 + 76.0 * climb3;
 }
 
@@ -37,9 +37,7 @@ float getWaterSurfaceY(float z) {
 }
 
 float getLakeBasinFactor(float z) {
-  float u = getLoopU(z);
-  float narrowHighland = smoothstep(0.532, 0.558, u) * (1.0 - smoothstep(0.588, 0.612, u));
-  return 1.0 - narrowHighland * 0.26;
+  return 1.0;
 }
 
 float getValleyHeight(float x, float z) {
@@ -51,7 +49,7 @@ float getValleyHeight(float x, float z) {
   float cascadeElev = getCascadeElevation(z);
   float gorgeWallBoost = smoothstep(0.082, 0.108, u) * (1.0 - smoothstep(0.242, 0.300, u));
   float lakeOpenness = smoothstep(0.224, 0.268, u) * (1.0 - smoothstep(0.340, 0.382, u));
-  float cosmosOpenness = smoothstep(0.592, 0.625, u) * (1.0 - smoothstep(0.976, 0.996, u));
+  float cosmosOpenness = smoothstep(0.532, 0.562, u) * (1.0 - smoothstep(0.976, 0.996, u));
 
   float bowlCoeff = 0.023 + gorgeWallBoost * 0.036 - lakeOpenness * 0.009 - cosmosOpenness * 0.014;
   float maxWallHeight = 32.0 + gorgeWallBoost * 42.0 - lakeOpenness * 6.0 - cosmosOpenness * 21.0;
@@ -77,7 +75,7 @@ float getValleyHeight(float x, float z) {
   float isWaterfallZone = max(wf1, wf2);
   float isMidGorge = smoothstep(0.106, 0.125, u) * (1.0 - smoothstep(0.176, 0.190, u));
   float isSanctuaryLake = smoothstep(0.218, 0.248, u) * (1.0 - smoothstep(0.340, 0.372, u));
-  float isCosmicLake = smoothstep(0.590, 0.620, u) * (1.0 - smoothstep(0.978, 0.998, u));
+  float isCosmicLake = smoothstep(0.532, 0.562, u) * (1.0 - smoothstep(0.978, 0.998, u));
   float troughWidthSq = 40.0 - isWaterfallZone * 6.0 + isMidGorge * 24.0 + isSanctuaryLake * 68.0 + isCosmicLake * 115.0;
 
   float lakeFactor = getLakeBasinFactor(z);
@@ -160,17 +158,18 @@ export function createFloraShaderMaterial(
         float localWaterY = getWaterSurfaceY(worldZ);
         float slopeDrop = max(0.0, (getCascadeElevation(worldZ + 1.0) - getCascadeElevation(worldZ - 1.0)) * 0.5);
 
-        // Keep open reflective rivers, the rushing waterfall chute & the 5-station cosmic mirror summit unobstructed
+        // Keep open reflective rivers, the rushing waterfall chute, the Sunset Lagoon & the 5-station cosmic mirror summit unobstructed
         float worldU = getLoopU(worldZ);
+        float inDawn = smoothstep(0.518, 0.545, worldU) * (1.0 - smoothstep(0.588, 0.614, worldU));
         float inCosmos = smoothstep(0.588, 0.616, worldU) * (1.0 - smoothstep(0.976, 0.998, worldU));
-        float isFloatingBlossom = step(0.93, aSeed) * (1.0 - uIsLeaf) * (1.0 - smoothstep(0.05, 0.16, slopeDrop)) * (1.0 - inCosmos);
+        float isFloatingBlossom = step(0.93, aSeed) * (1.0 - uIsLeaf) * (1.0 - smoothstep(0.05, 0.16, slopeDrop)) * (1.0 - inCosmos) * (1.0 - inDawn);
         float inChute = smoothstep(0.25, 0.75, slopeDrop);
-        if (groundY < localWaterY + 0.18 || (inChute > 0.2 && abs(latX) < 11.0) || (inCosmos > 0.2 && abs(latX) < 20.0)) {
+        if (groundY < localWaterY + 0.18 || (inChute > 0.2 && abs(latX) < 11.0) || (inDawn > 0.2 && abs(latX) < 12.5) || (inCosmos > 0.2 && abs(latX) < 20.0)) {
           if (isFloatingBlossom > 0.5 && inChute < 0.1) {
             groundY = localWaterY - 0.16;
           } else {
             float pushSign = latX >= 0.0 ? 1.0 : -1.0;
-            latX = pushSign * max(abs(latX) + 5.6 + aSeed * 2.6, max(inChute * 12.2, inCosmos * 24.0) + aSeed * 3.0);
+            latX = pushSign * max(abs(latX) + 5.6 + aSeed * 2.6, max(max(inChute * 12.2, inDawn * 13.0), inCosmos * 24.0) + aSeed * 3.0);
             worldX = centerX + latX;
             groundY = max(localWaterY + 0.16, getValleyHeight(worldX, worldZ));
           }
@@ -244,10 +243,11 @@ export function createFloraShaderMaterial(
         float sizePx = (aScale * growth * hoverSizeScale * cursorSizeBoost * bokehExpand * baseScale * resScale) / max(2.4, viewDist);
         gl_PointSize = clamp(sizePx, 2.0, 168.0 * uPixelRatio);
 
-        // Smooth near & far fade + biome botanical realism (no summer roses on glacier snow or cosmic obsidian mirror shores!)
+        // Smooth near & far fade + biome botanical realism (no summer roses on glacier snow, sunset lagoon or cosmic obsidian mirror shores!)
         float inGlacier = smoothstep(0.432, 0.456, worldU) * (1.0 - smoothstep(0.514, 0.538, worldU));
         float inAutumn = smoothstep(0.340, 0.368, worldU) * (1.0 - smoothstep(0.424, 0.448, worldU));
-        float biomeVis = (1.0 - inCosmos * 0.98) * (1.0 - inGlacier * (1.0 - uIsLeaf * 0.35));
+        float dawnFloraFade = mix(0.95, 0.25, uIsLeaf) * inDawn;
+        float biomeVis = (1.0 - inCosmos * 0.98) * (1.0 - inGlacier * 0.98) * (1.0 - dawnFloraFade);
         float nearFade = smoothstep(3.6, 8.8, viewDist);
         float farFade = 1.0 - smoothstep(120.0, 158.0, viewDist);
         vAlpha = nearFade * farFade * introEase * biomeVis;
@@ -255,8 +255,9 @@ export function createFloraShaderMaterial(
         // Depth fog factor
         vFogFactor = smoothstep(26.0, 142.0, viewDist);
 
-        // Frost-dusted alpine ferns in Glacier and twilight crimson-gold tint in Autumn
+        // Frost-dusted alpine ferns in Glacier, twilight crimson-gold in Autumn, and warm golden-hour sunset amber in Station 08!
         vec3 biomeCol = mix(aColor, aColor * vec3(1.18, 0.86, 0.76), inAutumn * 0.65);
+        biomeCol = mix(biomeCol, vec3(0.96, 0.58, 0.22), inDawn * 0.88);
         vColor = mix(biomeCol, vec3(0.68, 0.84, 0.96), inGlacier * 0.78);
         vTile = aTile;
         // Organic botanical sway/tilt responding to rolling wind gusts & cursor sweep
@@ -521,6 +522,7 @@ export const ValleyCompositeShader = {
  */
 export function createTerrainShaderMaterial(
   terrainTexture: THREE.Texture,
+  snowTexture: THREE.Texture,
   fogColor: THREE.Color
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -528,6 +530,7 @@ export function createTerrainShaderMaterial(
       uCameraZ: { value: 0 },
       uTime: { value: 0 },
       uTerrainMap: { value: terrainTexture },
+      uSnowMap: { value: snowTexture },
       uFogColor: { value: fogColor.clone() },
       uDawnFactor: { value: 0 },
       uAutumnFactor: { value: 0 },
@@ -574,6 +577,7 @@ export function createTerrainShaderMaterial(
     `,
     fragmentShader: `
       uniform sampler2D uTerrainMap;
+      uniform sampler2D uSnowMap;
       uniform vec3 uFogColor;
       uniform float uDawnFactor;
       uniform float uAutumnFactor;
@@ -600,6 +604,11 @@ export function createTerrainShaderMaterial(
         vec3 texMicro = texture2D(uTerrainMap, uvMicro).rgb;
         vec3 surfaceTex = mix(texMacro, texDetail, 0.45) * 0.78 + texMicro * 0.22;
 
+        // Real photographic wind-swept alpine powder snow texture (two seamless scales)
+        vec3 snowMacro = texture2D(uSnowMap, vWorldPos.xz * 0.065).rgb;
+        vec3 snowFine = texture2D(uSnowMap, vWorldPos.xz * 0.24).rgb;
+        vec3 realSnowTex = mix(snowMacro, snowFine, 0.46);
+
         // Crisp multi-scale micro-relief bump modulation
         float grain = dot(texDetail, vec3(0.3, 0.5, 0.2));
         float pebble = dot(texMicro, vec3(0.35, 0.35, 0.3));
@@ -625,10 +634,10 @@ export function createTerrainShaderMaterial(
         vec3 sanctuaryBank = vec3(0.024, 0.062, 0.072) + surfaceTex * vec3(0.58, 0.96, 1.02);
         // Zone 6 (NEW): Warm crimson fallen maple leaves & twilight lavender-heather hillsides
         vec3 autumnCarpet = vec3(0.135, 0.042, 0.062) + surfaceTex * vec3(1.42, 0.58, 0.78);
-        // Zone 7 (NEW): Moonlit alpine snowpack & wind-scoured glacial frost ridges
-        vec3 glacierSnow = vec3(0.24, 0.31, 0.42) + surfaceTex * vec3(0.78, 0.92, 1.12);
-        // Zone 8: Warm russet-amber dawn redwood pine-needle forest carpet
-        vec3 highlandNeedle = vec3(0.088, 0.058, 0.038) + surfaceTex * vec3(1.32, 0.88, 0.52);
+        // Zone 7: Real photographic moonlit alpine ski powder snowpack & wind-sculpted snowdrifts
+        vec3 glacierSnow = mix(vec3(0.56, 0.67, 0.80), vec3(0.92, 0.96, 1.0), clamp(realSnowTex.r * 1.12, 0.0, 1.0)) * (0.86 + 0.26 * realSnowTex);
+        // Zone 8: Sun-drenched Golden Sunset Meadow, amber cypress needles & warm golden-olive shore ridges
+        vec3 highlandNeedle = vec3(0.18, 0.11, 0.042) + surfaceTex * vec3(1.78, 1.15, 0.52);
         // Zone 9 (NEW): Dark volcanic obsidian & basalt caldera rim for the Cosmic Mirror Observatory
         vec3 cosmosObsidian = vec3(0.014, 0.018, 0.032) + surfaceTex * vec3(0.24, 0.30, 0.46);
 
@@ -636,17 +645,18 @@ export function createTerrainShaderMaterial(
         biomeFloor = mix(biomeFloor, gorgeShale, gorgeBiome * 0.85);
         biomeFloor = mix(biomeFloor, sanctuaryBank, sanctuaryBiome * 0.88);
         biomeFloor = mix(biomeFloor, autumnCarpet, autumnBiome * 0.92);
-        biomeFloor = mix(biomeFloor, glacierSnow, glacierBiome * 0.94);
-        biomeFloor = mix(biomeFloor, highlandNeedle, highlandBiome * 0.88);
+        biomeFloor = mix(biomeFloor, glacierSnow, glacierBiome * 0.99);
+        biomeFloor = mix(biomeFloor, highlandNeedle, max(highlandBiome, uDawnFactor * 0.92) * 0.95);
         biomeFloor = mix(biomeFloor, cosmosObsidian, cosmosBiome * 0.95);
 
-        // Wet shore pebbles & glacial frost-rim stones
+        // Wet shore pebbles & seamless snowy alpine drift-banks
         vec3 wetShore = mix(
           vec3(0.024, 0.048, 0.064),
           vec3(0.030, 0.066, 0.078),
           sanctuaryBiome
         ) * (0.68 + surfaceTex.r * 2.2);
-        wetShore = mix(wetShore, vec3(0.14, 0.22, 0.32) * (0.78 + surfaceTex.b * 1.4), glacierBiome * 0.82);
+        wetShore = mix(wetShore, glacierSnow * 0.98, glacierBiome * 0.98);
+        wetShore = mix(wetShore, (vec3(0.14, 0.078, 0.036) + surfaceTex * vec3(0.85, 0.48, 0.22)), max(highlandBiome, uDawnFactor) * 0.92);
         wetShore = mix(wetShore, vec3(0.012, 0.016, 0.028) * (0.7 + surfaceTex.b * 1.3), cosmosBiome * 0.9);
 
         // Stratified horizontal basalt cliff ledges & wet vertical fissures visible across canyons & waterfalls
@@ -656,37 +666,43 @@ export function createTerrainShaderMaterial(
         vec3 basaltCrag = vec3(0.048, 0.062, 0.092) * (0.58 + surfaceTex.b * 1.9);
         vec3 wetStratifiedCliff = mix(vec3(0.014, 0.022, 0.036), vec3(0.082, 0.106, 0.146), strataBand * 0.68 + verticalFissure * 0.22);
         basaltCrag = mix(basaltCrag, wetStratifiedCliff, sheerCliff * 0.84);
-        // Dust glacial slopes with sparkling alpine snow while leaving steep faces dark glacial slate
-        float snowMantle = glacierBiome * (1.0 - smoothstep(0.28, 0.68, slope)) * smoothstep(0.2, 2.2, heightAboveWater);
-        basaltCrag = mix(basaltCrag, vec3(0.32, 0.40, 0.52), snowMantle * 0.78);
+        // Warm golden-sandstone & sunlit amber ridge outcrops in Sunset Station 08
+        vec3 sunsetSandstone = (vec3(0.16, 0.085, 0.045) + surfaceTex * vec3(1.15, 0.65, 0.34)) * (0.72 + strataBand * 0.48);
+        basaltCrag = mix(basaltCrag, sunsetSandstone, max(highlandBiome, uDawnFactor) * 0.88);
+        // Blanket alpine slopes with deep photographic powder snow while exposing dark alpine granite only on near-vertical rock walls
+        float snowMantle = glacierBiome * (1.0 - smoothstep(0.50, 0.82, slope)) * smoothstep(-0.3, 1.1, heightAboveWater);
+        basaltCrag = mix(basaltCrag, glacierSnow * 1.02, snowMantle * 0.96);
 
         float rockWeight = smoothstep(0.14, 0.44, slope) + smoothstep(4.5, 13.0, heightAboveWater) * 0.52;
-        rockWeight *= (1.0 - glacierBiome * 0.35);
+        rockWeight *= (1.0 - glacierBiome * 0.78);
         vec3 albedo = mix(biomeFloor, basaltCrag, clamp(rockWeight, 0.0, 1.0));
 
         float wetMask = 1.0 - smoothstep(-0.08, 0.95, heightAboveWater);
         albedo = mix(albedo, wetShore, wetMask);
 
-        // Cool silver-indigo moonlight directional key aligned with real moon + biome temperature shifts
+        // Cool silver-indigo moonlight directional key morphing smoothly to grazing golden-hour Sunset light in Station 08!
         vec3 moonDir = normalize(vec3(${SHARED_MOON_DIR.x.toFixed(6)}, ${(SHARED_MOON_DIR.y + 0.18).toFixed(6)}, ${SHARED_MOON_DIR.z.toFixed(6)}));
-        float NdotL = max(0.0, dot(N, moonDir));
-        float wrapDiff = max(0.0, (dot(N, moonDir) + 0.38) / 1.38);
+        vec3 sunsetDir = normalize(vec3(0.03, 0.24, -0.97));
+        float sunsetLightWeight = clamp(max(uDawnFactor, highlandBiome * 0.85), 0.0, 1.0);
+        vec3 activeLightDir = normalize(mix(moonDir, sunsetDir, sunsetLightWeight));
+        float NdotL = max(0.0, dot(N, activeLightDir));
+        float wrapDiff = max(0.0, (dot(N, activeLightDir) + 0.42) / 1.42);
 
-        vec3 H = normalize(moonDir + V);
+        vec3 H = normalize(activeLightDir + V);
         float specPow = mix(18.0, 64.0, max(wetMask, sheerCliff));
-        float frostSparkle = glacierBiome * pow(max(0.0, dot(N, H)), 42.0) * (0.35 + surfaceTex.g * 1.2) * 0.36;
-        float spec = pow(max(0.0, dot(N, H)), specPow) * (0.06 + wetMask * 0.20 + sheerCliff * (0.28 + strataBand * 0.24)) + frostSparkle;
+        float snowCrystalGlint = glacierBiome * pow(max(0.0, dot(N, H)), 34.0) * (0.30 + realSnowTex.b * 0.98) * 0.40;
+        float spec = pow(max(0.0, dot(N, H)), specPow) * (0.06 + wetMask * 0.24 * (1.0 - glacierBiome * 0.85) + sheerCliff * (0.28 + strataBand * 0.24)) + snowCrystalGlint;
 
-        float rim = pow(1.0 - max(0.0, dot(N, V)), 3.0) * smoothstep(1.2, 12.0, heightAboveWater);
+        float rim = pow(1.0 - max(0.0, dot(N, V)), 2.6) * smoothstep(0.6, 10.0, heightAboveWater);
 
-        vec3 keyColor = mix(vec3(0.58, 0.72, 0.96), vec3(1.02, 0.72, 0.46), uDawnFactor);
+        vec3 keyColor = mix(vec3(0.58, 0.72, 0.96), vec3(1.18, 0.64, 0.26), sunsetLightWeight);
         keyColor = mix(keyColor, vec3(0.92, 0.62, 0.66), uAutumnFactor * 0.65);
-        keyColor = mix(keyColor, vec3(0.72, 0.88, 1.05), uGlacierFactor * 0.70);
+        keyColor = mix(keyColor, vec3(0.68, 0.82, 0.96), uGlacierFactor * 0.72);
         keyColor = mix(keyColor, vec3(0.42, 0.54, 0.82), uCosmosFactor * 0.75);
 
-        vec3 ambColor = mix(vec3(0.24, 0.31, 0.44), vec3(0.38, 0.28, 0.24), uDawnFactor);
+        vec3 ambColor = mix(vec3(0.24, 0.31, 0.44), vec3(0.42, 0.24, 0.16), sunsetLightWeight);
         ambColor = mix(ambColor, vec3(0.34, 0.22, 0.30), uAutumnFactor * 0.55);
-        ambColor = mix(ambColor, vec3(0.30, 0.40, 0.54), uGlacierFactor * 0.65);
+        ambColor = mix(ambColor, vec3(0.34, 0.46, 0.58), uGlacierFactor * 0.78);
         ambColor = mix(ambColor, vec3(0.16, 0.20, 0.34), uCosmosFactor * 0.75);
 
         vec3 lit = albedo * (ambColor + keyColor * wrapDiff);
@@ -697,17 +713,19 @@ export function createTerrainShaderMaterial(
           sanctuaryBiome
         );
         biomeBounce = mix(biomeBounce, vec3(0.088, 0.034, 0.056), autumnBiome);
-        biomeBounce = mix(biomeBounce, vec3(0.048, 0.082, 0.118), glacierBiome);
-        biomeBounce = mix(biomeBounce, vec3(0.068, 0.044, 0.024), max(highlandBiome, uDawnFactor * 0.8));
+        // Subtle emerald-cyan Aurora Borealis bounce illuminating the alpine snowdrifts!
+        biomeBounce = mix(biomeBounce, vec3(0.038, 0.135, 0.120), glacierBiome);
+        biomeBounce = mix(biomeBounce, vec3(0.16, 0.075, 0.028), sunsetLightWeight);
         biomeBounce = mix(biomeBounce, vec3(0.016, 0.024, 0.054), cosmosBiome);
         lit += biomeBounce * shoreBand * (0.5 + 0.5 * NdotL);
+        lit += vec3(0.026, 0.105, 0.086) * glacierBiome * smoothstep(-0.2, 8.0, heightAboveWater) * (0.45 + 0.55 * N.y);
 
-        vec3 specCol = mix(vec3(0.38, 0.50, 0.70), vec3(0.76, 0.58, 0.40), uDawnFactor);
-        specCol = mix(specCol, vec3(0.68, 0.84, 1.0), uGlacierFactor * 0.7);
+        vec3 specCol = mix(vec3(0.38, 0.50, 0.70), vec3(0.96, 0.54, 0.22), sunsetLightWeight);
+        specCol = mix(specCol, vec3(0.70, 0.90, 0.98), uGlacierFactor * 0.75);
         lit += specCol * spec;
-        lit += mix(vec3(0.12, 0.18, 0.30), vec3(0.34, 0.22, 0.14), uDawnFactor) * rim * 0.52;
+        lit += mix(vec3(0.12, 0.18, 0.30), vec3(0.68, 0.32, 0.12), sunsetLightWeight) * rim * (0.50 + sunsetLightWeight * 0.38);
 
-        vec3 horizonFog = mix(uFogColor, mix(vec3(0.010, 0.017, 0.030), vec3(0.18, 0.11, 0.09), uDawnFactor), smoothstep(0.45, 1.0, vFog));
+        vec3 horizonFog = mix(uFogColor, mix(vec3(0.010, 0.017, 0.030), vec3(0.28, 0.11, 0.065), sunsetLightWeight), smoothstep(0.45, 1.0, vFog));
         horizonFog = mix(horizonFog, vec3(0.004, 0.006, 0.016), uCosmosFactor);
         float edgeMist = smoothstep(0.64, 1.0, vLateral);
         lit = mix(lit, horizonFog, clamp(vFog + edgeMist * 0.68, 0.0, 1.0));
@@ -726,12 +744,14 @@ export function createTerrainShaderMaterial(
  * - Sheer turbulent whitewater lip, gravity-accelerated falling curtains & churning aerated plunge basins
  */
 export function createLakeShaderMaterial(
+  snowTexture: THREE.Texture,
   fogColor: THREE.Color
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uCameraZ: { value: 0 },
       uTime: { value: 0 },
+      uSnowMap: { value: snowTexture },
       uFogColor: { value: fogColor.clone() },
       uBoatPos: { value: new THREE.Vector3(0, 0, -10) },
       uRainIntensity: { value: 0.45 },
@@ -807,6 +827,7 @@ export function createLakeShaderMaterial(
       ${GLSL_TERRAIN_FUNCTIONS}
 
       uniform float uTime;
+      uniform sampler2D uSnowMap;
       uniform vec3 uFogColor;
       uniform vec3 uBoatPos;
       uniform float uRainIntensity;
@@ -948,11 +969,11 @@ export function createLakeShaderMaterial(
         // Subtle dark current-line depth variation so the flowing stream is visibly textured without artificial glow
         waterBody += vec3(0.014, 0.025, 0.038) * currentStreak * 0.62 * (1.0 - uCosmosFactor * 0.6);
 
-        // Nocturnal sky + glacier aurora + golden-rose dawn + Salar-de-Uyuni starry Cosmic Mirror reflections!
+        // Nocturnal sky + glacier aurora + golden-crimson sunset + Salar-de-Uyuni starry Cosmic Mirror reflections!
         vec3 nightSkyLow = vec3(0.008, 0.018, 0.034);
         vec3 nightSkyHigh = vec3(0.028, 0.056, 0.092);
-        vec3 dawnSkyLow = vec3(0.24, 0.13, 0.08);
-        vec3 dawnSkyHigh = vec3(0.10, 0.11, 0.18);
+        vec3 dawnSkyLow = vec3(0.22, 0.085, 0.052);
+        vec3 dawnSkyHigh = vec3(0.08, 0.052, 0.11);
         vec3 skyRefl = mix(
           mix(nightSkyLow, dawnSkyLow, uDawnFactor),
           mix(nightSkyHigh, dawnSkyHigh, uDawnFactor),
@@ -981,12 +1002,18 @@ export function createLakeShaderMaterial(
         float bankMask = 1.0 - smoothstep(0.08, 1.5, vDepth);
         vec3 bankShadowRefl = vec3(0.024, 0.014, 0.024) * bankMask;
 
-        // Authentic narrow silver-white "Moon Track" specular glints transitioning to warm golden dawn sheen
+        // Authentic narrow silver-white "Moon Track" specular glints + molten golden-crimson Sunset reflection track!
         float rDotM = max(0.0, dot(R, MOON_DIR));
-        float moonTrack = pow(rDotM, 88.0) * 0.28 * (1.0 - uCosmosFactor * 0.6);
-        float moonGlint = pow(rDotM, 360.0) * 0.70 * (0.45 + 0.55 * detailFade) * (1.0 - uCosmosFactor * 0.55);
-        vec3 moonCol = mix(vec3(0.56, 0.68, 0.84), vec3(0.95, 0.66, 0.40), uDawnFactor) * moonTrack
-          + mix(vec3(0.92, 0.95, 1.0), vec3(1.0, 0.84, 0.60), uDawnFactor) * moonGlint;
+        float moonTrack = pow(rDotM, 88.0) * 0.28 * (1.0 - uCosmosFactor * 0.6) * (1.0 - uDawnFactor * 0.9);
+        float moonGlint = pow(rDotM, 360.0) * 0.70 * (0.45 + 0.55 * detailFade) * (1.0 - uCosmosFactor * 0.55) * (1.0 - uDawnFactor * 0.9);
+        vec3 sunsetSunDirW = normalize(vec3(0.03, 0.165, -0.986));
+        float rDotS = max(0.0, dot(R, sunsetSunDirW));
+        float sunTrack = pow(rDotS, 28.0) * 0.48 * uDawnFactor * (1.0 - uCosmosFactor);
+        float sunGlint = pow(rDotS, 140.0) * 0.85 * (0.45 + 0.55 * detailFade) * uDawnFactor * (1.0 - uCosmosFactor);
+        vec3 moonCol = vec3(0.56, 0.68, 0.84) * moonTrack
+          + vec3(0.92, 0.95, 1.0) * moonGlint
+          + vec3(0.95, 0.36, 0.12) * sunTrack
+          + vec3(1.0, 0.68, 0.30) * sunGlint;
 
         // Shimmering warm amber water reflections cast by the Chinese Pagodas, Pavilions, Moon Bridges, Paifang Gate & Bow Lantern!
         float rippleShimmer = 0.55 + 0.45 * sin(vWorldPos.z * 3.8 + uTime * 3.4 + (hC - hX) * 14.0);
@@ -1063,6 +1090,56 @@ export function createLakeShaderMaterial(
         vec3 col = mix(calmCol, cascadeBody, vCascade * 0.84);
         vec3 foamTint = mix(vec3(0.50, 0.64, 0.78), vec3(0.76, 0.86, 0.94), cascadeCrestFoam * vCascade);
         col = mix(col, foamTint, foamBurst * 0.74);
+
+        // --- STATION 07: SEAMLESS PHOTOGRAPHIC MOONLIT ALPINE SNOW-PACKED SKI / SLED RUN ---
+        // Matches the surrounding alpine snow hillsides in hue, texture & Aurora glow with zero hard seam!
+        float snowRunBiome = smoothstep(0.432, 0.462, vLoopU) * (1.0 - smoothstep(0.508, 0.538, vLoopU));
+        float snowRunMask = clamp(snowRunBiome * (1.0 - vCascade), 0.0, 1.0);
+        if (snowRunMask > 0.005) {
+          vec3 snowTexA = texture2D(uSnowMap, vWorldPos.xz * 0.065).rgb;
+          vec3 snowTexB = texture2D(uSnowMap, vWorldPos.xz * 0.24 + vec2(0.31, 0.17)).rgb;
+          vec3 snowGrain = mix(snowTexA, snowTexB, 0.46);
+
+          // Groomed alpine ski-run wind drifts calibrated precisely to match the moonlit hillside snowpack!
+          float driftWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.36 + vWorldPos.z * 0.14 + snowTexA.r * 3.0);
+          vec3 snowAlbedo = mix(vec3(0.46, 0.58, 0.72), vec3(0.76, 0.84, 0.94), clamp(snowGrain.r * 1.05, 0.0, 1.0)) * (0.82 + 0.22 * snowGrain);
+          vec3 snowSurface = snowAlbedo * (vec3(0.30, 0.41, 0.54) + vec3(0.48, 0.60, 0.74) * (0.38 + driftWave * 0.12));
+          // Subtle emerald-cyan Aurora Borealis shimmer across the snowfield matching terrain bounce
+          float auroraGlow = 0.5 + 0.5 * sin(vWorldPos.x * 0.14 + vWorldPos.z * 0.06 + uTime * 0.55);
+          snowSurface += vec3(0.018, 0.072, 0.068) * (0.55 + 0.45 * auroraGlow);
+
+          // Delicate pinpoint diamond snow-crystal glints (organic, zero grid-square artifacts)
+          vec2 spUv = vWorldPos.xz * 7.2;
+          vec2 spCell = floor(spUv);
+          vec2 spLocal = fract(spUv) - 0.5;
+          float spHash = hash21(spCell);
+          vec2 spOff = (vec2(spHash, hash21(spCell + 31.7)) - 0.5) * 0.52;
+          float spDot = exp(-dot(spLocal - spOff, spLocal - spOff) * 140.0);
+          float microSparkle = smoothstep(0.93, 0.996, spHash) * spDot * (0.55 + 0.45 * sin(uTime * 3.4 + spHash * 42.0)) * detailFade;
+          snowSurface += vec3(0.74, 0.88, 1.0) * microSparkle * 0.44;
+
+          // Twin carved parallel sled-runner tracks trailing smoothly behind the wooden sled (+Z behind uBoatPos)
+          float behindSled = smoothstep(-0.25, 0.75, dzWake) * (1.0 - smoothstep(14.0, 32.0, dzWake));
+          float runnerDist = abs(abs(dxWake) - 0.54);
+          float groove = exp(-runnerDist * runnerDist * 42.0) * behindSled;
+          float powderEdge = exp(-pow(runnerDist - 0.16, 2.0) * 58.0) * behindSled;
+          snowSurface = mix(snowSurface, vec3(0.11, 0.19, 0.31), groove * 0.62);
+          snowSurface += vec3(0.16, 0.24, 0.32) * powderEdge * 0.34;
+
+          // Warm golden lantern pool glowing softly on the snow directly ahead of the sled!
+          vec2 toSledLantern = vWorldPos.xz - vec2(uBoatPos.x, uBoatPos.z - 2.15);
+          float sledLanternPool = exp(-dot(toSledLantern, toSledLantern) * 0.085);
+          snowSurface += vec3(0.95, 0.62, 0.28) * sledLanternPool * 0.26;
+
+          // Soft frosty transition edge where river water meets the snowy ski run
+          float frostEdge = smoothstep(0.05, 0.48, snowRunMask) * (1.0 - smoothstep(0.55, 0.92, snowRunMask));
+          snowSurface += vec3(0.14, 0.22, 0.34) * frostEdge * 0.26;
+
+          // Softly feather the lateral bank transition so the snow run merges invisibly into the snowbanks
+          shoreAlpha = mix(shoreAlpha, smoothstep(0.0, 1.35, vDepth), snowRunMask);
+          col = mix(col, snowSurface, snowRunMask);
+        }
+
         col = mix(col, uFogColor, vFog);
 
         // Smooth lateral edge, far-horizon fade, and close-lens protection on sheer waterfall face
@@ -1070,7 +1147,8 @@ export function createLakeShaderMaterial(
         float farAlphaFade = 1.0 - smoothstep(104.0, 128.0, vViewDist);
         float cascadeNearFade = mix(1.0, smoothstep(2.6, 5.4, vViewDist), vCascade);
         float depthOpacity = mix(0.46, 0.68, smoothstep(0.05, 1.35, vDepth));
-        float alpha = clamp(shoreAlpha * latEdgeFade * farAlphaFade * cascadeNearFade * max(depthOpacity, max(vCascade * 0.94, foamBurst * 0.96)), 0.0, 0.99);
+        float surfaceOpacity = max(max(depthOpacity, snowRunMask * 0.985), max(vCascade * 0.94, foamBurst * 0.96));
+        float alpha = clamp(shoreAlpha * latEdgeFade * farAlphaFade * cascadeNearFade * surfaceOpacity, 0.0, 0.99);
         if (alpha < 0.015) discard;
         gl_FragColor = vec4(col, alpha);
       }
@@ -1108,7 +1186,9 @@ export function createBoulderShaderMaterial(
       varying vec3 vWorldPos;
       varying float vFog;
       varying float vViewDist;
-      varying float vHeightAboveWater;
+        varying float vHeightAboveWater;
+        varying float vGlacier;
+        varying float vDawn;
 
       void main() {
         float relZ = mod(aInstanceOffset.z - (uCameraZ - (uLoopLength - 22.0)), uLoopLength);
@@ -1141,6 +1221,9 @@ export function createBoulderShaderMaterial(
 
         vWorldPos = vec3(worldX, groundY + aInstanceOffset.y, worldZ) + rotPos;
         vHeightAboveWater = vWorldPos.y - getWaterSurfaceY(worldZ);
+        float bU = getLoopU(worldZ);
+        vGlacier = smoothstep(0.432, 0.456, bU) * (1.0 - smoothstep(0.514, 0.540, bU));
+        vDawn = smoothstep(0.520, 0.546, bU) * (1.0 - smoothstep(0.590, 0.614, bU));
         vNormal = rotNormal;
 
         vec4 mvPos = modelViewMatrix * vec4(vWorldPos, 1.0);
@@ -1159,6 +1242,8 @@ export function createBoulderShaderMaterial(
       varying float vFog;
       varying float vViewDist;
       varying float vHeightAboveWater;
+      varying float vGlacier;
+      varying float vDawn;
 
       void main() {
         // Clip distant boulders before the terrain horizon roll-off so none ever float against the starry sky
@@ -1170,24 +1255,40 @@ export function createBoulderShaderMaterial(
         // Micro-bump roughness on wet basalt stone so rocks look organic, never faceted
         N = normalize(N + vec3((tex.r - 0.16) * 0.48, (tex.g - 0.16) * 0.35, (tex.b - 0.16) * 0.48));
 
-        // Wet dark basalt stone with lush nocturnal moss cap on upward-facing surfaces
+        // Wet dark basalt stone with lush nocturnal moss cap, snow-capped alpine granite in Station 07, and warm golden sandstone in Station 08!
         float mossCap = smoothstep(0.34, 0.78, N.y);
-        vec3 stoneCol = vec3(0.042, 0.056, 0.080) * (0.65 + tex.b * 2.1);
-        vec3 mossCol = vec3(0.042, 0.108, 0.068) * (0.72 + tex.g * 1.9);
-        vec3 albedo = mix(stoneCol, mossCol, mossCap * 0.85);
+        float snowCap = smoothstep(0.18, 0.62, N.y);
+        vec3 stoneCol = mix(
+          vec3(0.042, 0.056, 0.080) * (0.65 + tex.b * 2.1),
+          vec3(0.16, 0.21, 0.29) * (0.75 + tex.b * 1.3),
+          vGlacier
+        );
+        stoneCol = mix(stoneCol, vec3(0.16, 0.095, 0.048) * (0.75 + tex.r * 1.6), vDawn);
+        vec3 mossCol = mix(
+          vec3(0.042, 0.108, 0.068) * (0.72 + tex.g * 1.9),
+          vec3(0.24, 0.15, 0.055) * (0.80 + tex.r * 1.8),
+          vDawn
+        );
+        vec3 alpineSnowCol = vec3(0.62, 0.73, 0.86);
+        vec3 albedo = mix(stoneCol, mossCol, mossCap * 0.85 * (1.0 - vGlacier));
+        albedo = mix(albedo, alpineSnowCol, snowCap * vGlacier * 0.92);
 
-        float wetShore = 1.0 - smoothstep(-0.2, 1.1, vHeightAboveWater);
+        float wetShore = (1.0 - smoothstep(-0.2, 1.1, vHeightAboveWater)) * (1.0 - vGlacier);
         albedo *= mix(1.0, 0.72, wetShore);
 
         vec3 moonDir = normalize(vec3(${SHARED_MOON_DIR.x.toFixed(6)}, ${(SHARED_MOON_DIR.y + 0.18).toFixed(6)}, ${SHARED_MOON_DIR.z.toFixed(6)}));
-        float diff = max(0.0, (dot(N, moonDir) + 0.34) / 1.34);
-        vec3 H = normalize(moonDir + V);
+        vec3 sunsetDir = normalize(vec3(0.03, 0.22, -0.975));
+        vec3 lightDir = normalize(mix(moonDir, sunsetDir, vDawn));
+        float diff = max(0.0, (dot(N, lightDir) + 0.34) / 1.34);
+        vec3 H = normalize(lightDir + V);
         float spec = pow(max(0.0, dot(N, H)), mix(28.0, 68.0, wetShore)) * (0.08 + wetShore * 0.28);
-        float rim = pow(1.0 - max(0.0, dot(N, V)), 3.2) * 0.20;
+        float rim = pow(1.0 - max(0.0, dot(N, V)), 2.8) * (0.20 + vDawn * 0.25);
 
-        vec3 col = albedo * (vec3(0.24, 0.31, 0.44) + vec3(0.58, 0.72, 0.94) * diff);
-        col += vec3(0.44, 0.58, 0.78) * (spec + rim);
-        vec3 horizonFog = mix(uFogColor, vec3(0.010, 0.017, 0.030), smoothstep(0.45, 1.0, vFog));
+        vec3 ambB = mix(vec3(0.24, 0.31, 0.44), vec3(0.38, 0.20, 0.12), vDawn);
+        vec3 keyB = mix(vec3(0.58, 0.72, 0.94), vec3(1.15, 0.62, 0.24), vDawn);
+        vec3 col = albedo * (ambB + keyB * diff);
+        col += mix(vec3(0.44, 0.58, 0.78), vec3(0.95, 0.52, 0.18), vDawn) * (spec + rim);
+        vec3 horizonFog = mix(uFogColor, mix(vec3(0.010, 0.017, 0.030), vec3(0.24, 0.095, 0.055), vDawn), smoothstep(0.45, 1.0, vFog));
         col = mix(col, horizonFog, vFog);
 
         gl_FragColor = vec4(col, 1.0);
@@ -1455,14 +1556,15 @@ export function createPetalShaderMaterial(
         gl_Position = clipPos;
 
         float resScale = (uResolution.y / 900.0) * uPixelRatio;
-        float sizeBiomeScale = mix(1.0, 0.58, inGlacier);
+        float sizeBiomeScale = mix(1.0, 0.82, inGlacier);
         gl_PointSize = clamp((aScale * sizeBiomeScale * 175.0 * resScale) / max(2.2, viewDist), 2.5, 42.0 * uPixelRatio);
 
         float nearFade = smoothstep(2.4, 6.8, viewDist);
         float farFade = 1.0 - smoothstep(82.0, 126.0, viewDist);
         float cycleFade = smoothstep(0.0, 0.12, fallCycle) * (1.0 - smoothstep(0.88, 1.0, fallCycle));
-        // Clear drifting petals completely in the Cosmic Observatory station so stars & planets shine unobstructed!
-        vAlpha = nearFade * farFade * cycleFade * (1.0 - inCosmos);
+        float inDawn = smoothstep(0.518, 0.544, worldU) * (1.0 - smoothstep(0.588, 0.614, worldU));
+        // Clear drifting petals completely in Sunset Station 08 and the Cosmic Observatory stations so the Setting Sun & stars shine unobstructed!
+        vAlpha = nearFade * farFade * cycleFade * (1.0 - inCosmos) * (1.0 - inDawn * 0.96);
         vFog = smoothstep(24.0, 120.0, viewDist);
 
         // Morph petal color seamlessly by biome: Sakura pink -> Autumn Maple crimson-gold -> Glacial icy-white snow!

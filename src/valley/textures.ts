@@ -17,6 +17,9 @@ const FOLIAGE_IMAGE_URL =
 const MOON_IMAGE_URL =
   '/src/assets/images/realistic_full_moon_1796329341390.jpg';
 
+const ALPINE_SNOW_TEXTURE_URL =
+  '/src/assets/images/alpine_snow_texture.webp';
+
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -167,6 +170,7 @@ export interface ValleyTextures {
   lightRayTexture: THREE.CanvasTexture;
   dustTexture: THREE.CanvasTexture;
   terrainTexture: THREE.CanvasTexture;
+  snowTexture: THREE.Texture;
   mistTexture: THREE.CanvasTexture;
   moonTexture: THREE.CanvasTexture;
   moonHaloTexture: THREE.CanvasTexture;
@@ -658,12 +662,21 @@ export function createValleyTextures(): ValleyTextures {
     }
   });
 
+  const snowLoader = new THREE.TextureLoader();
+  const snowTexture = snowLoader.load(ALPINE_SNOW_TEXTURE_URL);
+  snowTexture.colorSpace = THREE.SRGBColorSpace;
+  snowTexture.wrapS = THREE.RepeatWrapping;
+  snowTexture.wrapT = THREE.RepeatWrapping;
+  snowTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  snowTexture.magFilter = THREE.LinearFilter;
+
   return {
     flowerAtlas,
     leafAtlas,
     lightRayTexture,
     dustTexture,
     terrainTexture,
+    snowTexture,
     mistTexture,
     moonTexture,
     moonHaloTexture,
@@ -675,6 +688,7 @@ export function createValleyTextures(): ValleyTextures {
       lightRayTexture.dispose();
       dustTexture.dispose();
       terrainTexture.dispose();
+      snowTexture.dispose();
       mistTexture.dispose();
       moonTexture.dispose();
       moonHaloTexture.dispose();

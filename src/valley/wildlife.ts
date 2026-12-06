@@ -14,46 +14,6 @@ export interface WildlifeController {
 }
 
 /**
- * Procedural mottled nocturnal owl plumage texture (soft ivory, slate-brown & tawny feather bars).
- */
-function createOwlFeatherTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const rng = createRng(4409);
-
-  ctx.fillStyle = '#5c534a';
-  ctx.fillRect(0, 0, size, size);
-
-  // Layered scalloped nocturnal owl wing/breast plumage
-  for (let row = 0; row < 18; row++) {
-    const y = (row / 18) * size;
-    const cols = 10;
-    for (let col = 0; col <= cols; col++) {
-      const x = (col / cols) * size + (row % 2) * (size / (cols * 2));
-      const shade = 78 + Math.round(rng() * 52);
-      ctx.fillStyle = `rgb(${shade + 12}, ${shade + 4}, ${shade - 8})`;
-      ctx.beginPath();
-      ctx.ellipse(x, y, 16, 10, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(28, 22, 18, 0.55)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(x, y, 13, 0.15 * Math.PI, 0.85 * Math.PI);
-      ctx.stroke();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  return tex;
-}
-
-/**
  * Procedural photorealistic Koi & River Trout PBR texture suite (albedo + scale bumpMap)
  * mapped with u = head(0) -> tail(1), v = belly(0) -> dorsal spine(0.5) -> belly(1).
  */
@@ -967,7 +927,23 @@ export function createValleyWildlife(
   const root = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
 
-  const owlTex = createOwlFeatherTexture(maxAnisotropy);
+  const texLoader = new THREE.TextureLoader();
+
+  // Real photorealistic wildlife feather plumage texture (nocturnal owls, cranes & swans!)
+  const realFeatherTex = texLoader.load('/src/assets/images/real_feather_plumage.webp');
+  realFeatherTex.colorSpace = THREE.SRGBColorSpace;
+  realFeatherTex.wrapS = THREE.RepeatWrapping;
+  realFeatherTex.wrapT = THREE.RepeatWrapping;
+  realFeatherTex.repeat.set(1.4, 1.4);
+  realFeatherTex.anisotropy = maxAnisotropy;
+
+  // Real photorealistic wet Nishikigoi Japanese Koi scales texture (authentic iridescent scales!)
+  const realKoiPhotoTex = texLoader.load('/src/assets/images/real_koi_skin.webp');
+  realKoiPhotoTex.colorSpace = THREE.SRGBColorSpace;
+  realKoiPhotoTex.wrapS = THREE.RepeatWrapping;
+  realKoiPhotoTex.wrapT = THREE.RepeatWrapping;
+  realKoiPhotoTex.anisotropy = maxAnisotropy;
+
   const kohakuMaps = createRealisticFishTextures('kohaku', maxAnisotropy);
   const sankeMaps = createRealisticFishTextures('sanke', maxAnisotropy);
   const goldMaps = createRealisticFishTextures('gold', maxAnisotropy);
@@ -977,7 +953,8 @@ export function createValleyWildlife(
   const fishGeos = buildSharedFishGeometries();
 
   disposables.push(
-    owlTex,
+    realFeatherTex,
+    realKoiPhotoTex,
     kohakuMaps.map,
     kohakuMaps.bumpMap,
     sankeMaps.map,
@@ -998,24 +975,30 @@ export function createValleyWildlife(
     fishGeos.troutFullBody
   );
 
-  // Owl materials (warm moonlit plumage catching silver sky rim light cleanly against dark pines)
+  // Owl materials using real photographic nocturnal bird plumage texture + natural feather bump relief
   const owlBodyMat = new THREE.MeshStandardMaterial({
-    map: owlTex,
-    color: 0x8e8378,
+    map: realFeatherTex,
+    bumpMap: realFeatherTex,
+    bumpScale: 0.035,
+    color: 0xa69b8e,
+    roughness: 0.86,
+    metalness: 0.0,
+    envMapIntensity: 0.18,
+  });
+  const owlBreastMat = new THREE.MeshStandardMaterial({
+    map: realFeatherTex,
+    bumpMap: realFeatherTex,
+    bumpScale: 0.025,
+    color: 0xd8cfc2,
     roughness: 0.88,
     metalness: 0.0,
     envMapIntensity: 0.16,
   });
-  const owlBreastMat = new THREE.MeshStandardMaterial({
-    map: owlTex,
-    color: 0xc8bfb2,
-    roughness: 0.9,
-    metalness: 0.0,
-    envMapIntensity: 0.14,
-  });
   const owlWingTipMat = new THREE.MeshStandardMaterial({
-    map: owlTex,
-    color: 0x564d46,
+    map: realFeatherTex,
+    bumpMap: realFeatherTex,
+    bumpScale: 0.035,
+    color: 0x62584f,
     roughness: 0.9,
     metalness: 0.0,
     envMapIntensity: 0.14,
@@ -1033,43 +1016,44 @@ export function createValleyWildlife(
     metalness: 0.1,
   });
 
-  // Photorealistic wet-scale submerged Koi & River Trout materials
-  // Using emissiveMap: maps.map preserves dark sumi markings & gill lines while letting natural vermilion/gold/ivory scales read clearly beneath dark moonlit water
+  // Photorealistic real-scale submerged Japanese Koi & River Trout materials
+  // Mapped to real macro Nishikigoi fish scales photography with authentic wet clearcoat sheen & scale bump relief
   const koiMapList = [kohakuMaps, sankeMaps, goldMaps, showaMaps, troutMaps];
-  const koiSubmergedTint = [0xe4eaee, 0xe0e6ec, 0xf0e8d4, 0xdce4ea, 0xc8dce2];
-  const koiScatterEmissive = [0xd8e0e6, 0xd4dce4, 0xeadec2, 0xcfdce4, 0xb2ccd6];
-  const koiMats = koiMapList.map(
-    (maps, idx) =>
-      new THREE.MeshStandardMaterial({
-        map: maps.map,
-        emissiveMap: maps.map,
-        bumpMap: maps.bumpMap,
-        bumpScale: 0.05,
-        color: koiSubmergedTint[idx],
-        emissive: new THREE.Color(koiScatterEmissive[idx]),
-        emissiveIntensity: idx === 4 ? 0.44 : 0.58,
-        roughness: 0.16,
-        metalness: 0.14,
-        envMapIntensity: 0.62,
-      })
-  );
+  const koiSubmergedTint = [0xffeedd, 0xf2f4f8, 0xffdf94, 0xe8d4d2, 0xc2dae6];
+  const koiScatterEmissive = [0xe8d6c8, 0xd8e0e6, 0xf4cf7a, 0xd8bec0, 0x9ec0d0];
+  const koiMats = koiMapList.map((maps, idx) => {
+    const usePhoto = idx < 4; // All 4 Koi varieties use real macro Koi scale photography!
+    const activeMap = usePhoto ? realKoiPhotoTex : maps.map;
+    return new THREE.MeshStandardMaterial({
+      map: activeMap,
+      emissiveMap: activeMap,
+      bumpMap: usePhoto ? realKoiPhotoTex : maps.bumpMap,
+      bumpScale: usePhoto ? 0.042 : 0.05,
+      color: koiSubmergedTint[idx],
+      emissive: new THREE.Color(koiScatterEmissive[idx]),
+      emissiveIntensity: idx === 4 ? 0.42 : 0.52,
+      roughness: 0.14,
+      metalness: 0.16,
+      envMapIntensity: 0.72,
+    });
+  });
   const koiFinMat = new THREE.MeshStandardMaterial({
     map: finTex,
     emissiveMap: finTex,
-    color: 0xd0dce4,
-    emissive: new THREE.Color(0x98aebc),
+    color: 0xd8e2ea,
+    emissive: new THREE.Color(0x9cb2c2),
     emissiveIntensity: 0.34,
-    roughness: 0.26,
+    roughness: 0.24,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.74,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   const fishEyeMat = new THREE.MeshStandardMaterial({
     color: 0x0c0e12,
-    roughness: 0.08,
-    metalness: 0.25,
-    envMapIntensity: 0.85,
+    roughness: 0.06,
+    metalness: 0.28,
+    envMapIntensity: 0.9,
   });
   const minnowMat = new THREE.MeshStandardMaterial({
     map: troutMaps.map,
@@ -1079,9 +1063,9 @@ export function createValleyWildlife(
     color: 0xcce0e8,
     emissive: new THREE.Color(0x9ec0ce),
     emissiveIntensity: 0.46,
-    roughness: 0.18,
-    metalness: 0.22,
-    envMapIntensity: 0.62,
+    roughness: 0.16,
+    metalness: 0.24,
+    envMapIntensity: 0.65,
   });
 
   // Luminous pale moonlit luna moth material
@@ -1192,13 +1176,19 @@ export function createValleyWildlife(
   // 2c. 6 SHORELINE RED-CROWNED CRANES THAT TAKE FLIGHT AS THE BOAT APPROACHES
   // =========================================================================
   const craneIvoryMat = new THREE.MeshStandardMaterial({
-    color: 0xdad5cc,
-    roughness: 0.84,
+    map: realFeatherTex,
+    bumpMap: realFeatherTex,
+    bumpScale: 0.022,
+    color: 0xedeae2,
+    roughness: 0.82,
     metalness: 0.0,
-    envMapIntensity: 0.22,
+    envMapIntensity: 0.24,
   });
   const craneSlateMat = new THREE.MeshStandardMaterial({
-    color: 0x1d2026,
+    map: realFeatherTex,
+    bumpMap: realFeatherTex,
+    bumpScale: 0.024,
+    color: 0x262b34,
     roughness: 0.78,
     metalness: 0.05,
     envMapIntensity: 0.22,

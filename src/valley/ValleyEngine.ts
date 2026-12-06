@@ -41,6 +41,11 @@ import { RowboatController, createRowboatWithTraveler } from './boat';
 import { EcosystemController, createValleyEcosystem } from './ecosystem';
 import { WildlifeController, createValleyWildlife } from './wildlife';
 import { CosmicVaultController, createCosmicVault } from './cosmos';
+import {
+  AlpineSnowVaultController,
+  createAlpineSnowVault,
+} from './snowAlpine';
+import { CosmicSeaController, createCosmicSeaLife } from './cosmicSea';
 
 const FLOWER_PALETTE = [
   new THREE.Color('#fffdf8'), // Neutral moonlight (preserves true photo colors)
@@ -166,33 +171,36 @@ function createSkyBackdrop(): THREE.Mesh {
         vec3 dir = normalize(vDir);
         float elev = clamp(dir.y, 0.0, 1.0);
 
-        // Dynamic 9-biome atmospheric sky gradient: Dusk -> Midnight -> Autumn Plum -> Glacier Arctic -> Dawn -> Obsidian Deep Space!
-        vec3 zenith = mix(vec3(0.003, 0.005, 0.014), vec3(0.055, 0.068, 0.145), uDawnFactor);
+        // Dynamic 9-biome atmospheric sky gradient: Dusk -> Midnight -> Autumn Plum -> Glacier Arctic -> Golden-Crimson Sunset -> Obsidian Deep Space!
+        vec3 zenith = mix(vec3(0.003, 0.005, 0.014), vec3(0.055, 0.032, 0.112), uDawnFactor);
         zenith = mix(zenith, vec3(0.014, 0.007, 0.022), uAutumnFactor * 0.65);
         zenith = mix(zenith, vec3(0.004, 0.010, 0.024), uGlacierFactor * 0.6);
         zenith = mix(zenith, vec3(0.001, 0.002, 0.006), uCosmosFactor);
 
-        vec3 midNight = mix(vec3(0.009, 0.016, 0.036), vec3(0.24, 0.145, 0.14), uDawnFactor);
+        vec3 midNight = mix(vec3(0.009, 0.016, 0.036), vec3(0.24, 0.088, 0.125), uDawnFactor);
         midNight = mix(midNight, vec3(0.055, 0.022, 0.052), uAutumnFactor * 0.72);
         midNight = mix(midNight, vec3(0.014, 0.034, 0.062), uGlacierFactor * 0.68);
         midNight = mix(midNight, vec3(0.003, 0.005, 0.014), uCosmosFactor);
 
         vec3 duskHorizon = vec3(0.038, 0.048, 0.102);
         vec3 nightHorizon = vec3(0.022, 0.037, 0.068);
-        vec3 dawnHorizon = vec3(0.56, 0.28, 0.14);
-        vec3 horizon = mix(mix(nightHorizon, duskHorizon, uDuskFactor), dawnHorizon, uDawnFactor);
+        // Deep cinematic golden-crimson sunset horizon (rich warm sunset colors without white-out glare!)
+        vec3 sunsetHorizon = vec3(0.54, 0.18, 0.075);
+        vec3 horizon = mix(mix(nightHorizon, duskHorizon, uDuskFactor), sunsetHorizon, uDawnFactor);
         horizon = mix(horizon, vec3(0.145, 0.055, 0.095), uAutumnFactor * 0.78);
         horizon = mix(horizon, vec3(0.042, 0.088, 0.145), uGlacierFactor * 0.78);
         horizon = mix(horizon, vec3(0.006, 0.009, 0.022), uCosmosFactor);
 
-        vec3 airglow = mix(vec3(0.012, 0.026, 0.032), vec3(0.42, 0.21, 0.09), uDawnFactor) * (1.0 - uCosmosFactor * 0.85) * exp(-pow((elev - 0.14) * 6.5, 2.0));
+        vec3 airglow = mix(vec3(0.012, 0.026, 0.032), vec3(0.18, 0.068, 0.028), uDawnFactor) * (1.0 - uCosmosFactor * 0.85) * exp(-pow((elev - 0.14) * 4.6, 2.0));
 
-        vec3 col = mix(horizon, midNight, smoothstep(0.02, 0.36 + uDawnFactor * 0.14, elev));
-        col = mix(col, zenith, smoothstep(0.28 + uDawnFactor * 0.12, 0.84, elev));
+        vec3 col = mix(horizon, midNight, smoothstep(0.02, 0.42 + uDawnFactor * 0.12, elev));
+        col = mix(col, zenith, smoothstep(0.36 + uDawnFactor * 0.10, 0.86, elev));
         col += airglow;
-        // Golden sunrise horizon bloom glowing warmly behind the misty forward peaks during dawn
-        float dawnSunGlow = pow(max(0.0, dot(dir, normalize(vec3(0.08, 0.18, -0.98)))), 4.0) * uDawnFactor;
-        col += vec3(0.64, 0.34, 0.13) * dawnSunGlow * smoothstep(-0.04, 0.22, elev);
+        // Warm golden-amber & vermilion sunset atmospheric Mie scattering centered directly on the Giant Setting Sun
+        vec3 sunsetSunDir = normalize(vec3(0.03, 0.165, -0.986));
+        float sunsetDot = max(0.0, dot(dir, sunsetSunDir));
+        float sunsetGlow = (pow(sunsetDot, 3.2) * 0.24 + pow(sunsetDot, 12.0) * 0.22 + pow(sunsetDot, 36.0) * 0.14) * uDawnFactor * (1.0 - uCosmosFactor);
+        col += mix(vec3(0.84, 0.30, 0.09), vec3(0.96, 0.56, 0.18), pow(sunsetDot, 8.0)) * sunsetGlow * smoothstep(-0.02, 0.28, elev);
 
         // Authentic craggy alpine horizon ridges (opening lower in the Cosmic Observatory for an infinite universe vista!)
         float az = atan(dir.x, dir.z);
@@ -200,10 +208,10 @@ function createSkyBackdrop(): THREE.Mesh {
         float farRidge = (0.032 + ridgedMountain(az, 3.1) * 0.072) * ridgeOpen;
         float nearRidge = (0.008 + ridgedMountain(az + 1.4, 8.7) * 0.044) * ridgeOpen;
 
-        // Physically-accurate lunar atmospheric Rayleigh + Mie forward scattering & faint 22-deg ice halo (softened in deep space)
+        // Physically-accurate lunar atmospheric Rayleigh + Mie forward scattering & faint 22-deg ice halo (softened in sunset & deep space)
         float moonDot = max(0.0, dot(dir, uMoonDir));
         float moonAngle = acos(clamp(dot(dir, uMoonDir), -1.0, 1.0));
-        float lunarVis = 1.0 - uCosmosFactor * 0.90;
+        float lunarVis = (1.0 - uCosmosFactor * 0.90) * (1.0 - uDawnFactor * 0.96);
         float wideScatter = pow(moonDot, 5.5) * 0.075 * lunarVis;
         float innerAureole = (pow(moonDot, 42.0) * 0.16 + pow(moonDot, 160.0) * 0.22) * lunarVis;
         float iceRing22 = exp(-pow((moonAngle - 0.38) * 26.0, 2.0)) * 0.024 * smoothstep(0.04, 0.20, elev) * lunarVis;
@@ -230,7 +238,7 @@ function createSkyBackdrop(): THREE.Mesh {
         vec3 coreWarm = mix(vec3(0.145, 0.130, 0.118), vec3(0.38, 0.30, 0.22), clamp(uCosmosFactor * 0.55 + uCosmosStars * 0.65 + uCosmosGalaxies * 0.45, 0.0, 1.0));
         vec3 armCool = mix(vec3(0.056, 0.082, 0.148), vec3(0.12, 0.18, 0.34), clamp(uCosmosFactor * 0.55 + uCosmosStars * 0.65 + uCosmosGalaxies * 0.45, 0.0, 1.0));
         vec3 mwColor = mix(armCool, coreWarm, smoothstep(0.32, 0.80, starClouds) * exp(-galLat * galLat * 18.0));
-        float mwStrength = bandEnvelope * moonWashout * (0.40 + 0.60 * starClouds) * (1.0 - darkRift * 0.78);
+        float mwStrength = bandEnvelope * moonWashout * (0.40 + 0.60 * starClouds) * (1.0 - darkRift * 0.78) * (1.0 - uDawnFactor * 0.92);
         float mwCosmosBoost = uCosmosFactor * 0.45 + uCosmosStars * 1.15 + uCosmosGalaxies * 0.65;
         col += mwColor * mwStrength * (0.86 + mwCosmosBoost);
 
@@ -294,28 +302,35 @@ function createSkyBackdrop(): THREE.Mesh {
           float cumulusMask = smoothstep(0.49, 0.78, lowCumulus) * smoothstep(0.03, 0.16, dir.y) * (1.0 - smoothstep(0.42, 0.74, dir.y));
 
           float silverLining = pow(moonDot, 4.0) * 0.85 + pow(moonDot, 16.0) * 1.15;
-          float dawnEdge = pow(max(0.0, dot(dir, normalize(vec3(0.08, 0.18, -0.98)))), 2.8) * uDawnFactor;
-          vec3 darkCloud = mix(vec3(0.012, 0.019, 0.034), vec3(0.14, 0.095, 0.115), uDawnFactor);
+          float dawnEdge = pow(max(0.0, dot(dir, sunsetSunDir)), 2.4) * uDawnFactor;
+          vec3 darkCloud = mix(vec3(0.012, 0.019, 0.034), vec3(0.22, 0.095, 0.090), uDawnFactor);
           darkCloud = mix(darkCloud, vec3(0.06, 0.028, 0.058), uAutumnFactor * 0.65);
-          vec3 moonlitCloud = vec3(0.19, 0.26, 0.39) * (0.20 + silverLining) * (1.0 - uDawnFactor * 0.55);
-          vec3 dawnLitCloud = vec3(0.62, 0.34, 0.20) * (0.24 + dawnEdge * 0.95) * uDawnFactor;
+          vec3 moonlitCloud = vec3(0.19, 0.26, 0.39) * (0.20 + silverLining) * (1.0 - uDawnFactor * 0.85);
+          vec3 dawnLitCloud = mix(vec3(0.82, 0.34, 0.14), vec3(1.0, 0.68, 0.26), dawnEdge) * (0.32 + dawnEdge * 1.15) * uDawnFactor;
           vec3 cloudCol = darkCloud + moonlitCloud + dawnLitCloud;
 
           float cloudCover = clamp(cirrusMask * 0.44 + cumulusMask * 0.52, 0.0, 0.74) * (1.0 - uCosmosFactor);
           col = mix(col, cloudCol, cloudCover);
         }
 
-        // Far misty alpine mountain range with delicate moonlit ridge rim
+        // Far misty alpine mountain range with delicate moonlit or golden-sunset ridge rim
         float farMask = 1.0 - smoothstep(farRidge - 0.003, farRidge + 0.005, dir.y);
-        float farRim = smoothstep(farRidge - 0.012, farRidge, dir.y) * farMask;
-        vec3 farMountainCol = mix(vec3(0.012, 0.020, 0.038), vec3(0.022, 0.036, 0.064), smoothstep(-0.02, farRidge, dir.y));
+        float farRim = smoothstep(farRidge - 0.014, farRidge, dir.y) * farMask;
+        vec3 nightFarMtn = mix(vec3(0.012, 0.020, 0.038), vec3(0.022, 0.036, 0.064), smoothstep(-0.02, farRidge, dir.y));
+        vec3 sunsetFarMtn = mix(vec3(0.18, 0.072, 0.065), vec3(0.36, 0.14, 0.085), smoothstep(-0.02, farRidge, dir.y))
+          + vec3(0.42, 0.16, 0.06) * pow(sunsetDot, 3.0);
+        vec3 farMountainCol = mix(nightFarMtn, sunsetFarMtn, uDawnFactor);
         farMountainCol = mix(farMountainCol, vec3(0.005, 0.007, 0.016), uCosmosFactor);
-        farMountainCol += vec3(0.055, 0.082, 0.135) * farRim * (0.35 + wideScatter * 8.0);
+        vec3 rimLightCol = mix(vec3(0.055, 0.082, 0.135) * (0.35 + wideScatter * 8.0), vec3(0.96, 0.52, 0.18) * (0.55 + pow(sunsetDot, 2.0) * 1.4), uDawnFactor);
+        farMountainCol += rimLightCol * farRim;
         col = mix(col, farMountainCol, farMask * 0.94);
 
-        // Closer darker forested mountain foothills
+        // Closer forested mountain foothills silhouetted against the warm sunset mist
         float nearMask = 1.0 - smoothstep(nearRidge - 0.003, nearRidge + 0.004, dir.y);
-        vec3 nearMountainCol = mix(vec3(0.008, 0.014, 0.026), vec3(0.003, 0.005, 0.011), uCosmosFactor);
+        float nearRim = smoothstep(nearRidge - 0.010, nearRidge, dir.y) * nearMask;
+        vec3 nightNearMtn = vec3(0.008, 0.014, 0.026);
+        vec3 sunsetNearMtn = vec3(0.11, 0.048, 0.045) + vec3(0.24, 0.095, 0.04) * pow(sunsetDot, 3.5) + vec3(0.75, 0.36, 0.12) * nearRim * 0.55;
+        vec3 nearMountainCol = mix(mix(nightNearMtn, sunsetNearMtn, uDawnFactor), vec3(0.003, 0.005, 0.011), uCosmosFactor);
         col = mix(col, nearMountainCol, nearMask * 0.96);
 
         gl_FragColor = vec4(col, 1.0);
@@ -616,6 +631,127 @@ function createRealMoon(
   return group;
 }
 
+const SUNSET_SUN_DIR = new THREE.Vector3(0.03, 0.165, -0.986).normalize();
+
+/**
+ * Giant photorealistic telephoto setting Sun for Station 08 (Atardecer):
+ * Renders a natural photographic setting solar disk with warm golden-orange
+ * atmospheric limb darkening and a soft horizon corona (zero dark center sunspot blotches).
+ */
+function createRealSunsetSun(
+  maxAnisotropy: number,
+  haloTexture: THREE.Texture
+): {
+  group: THREE.Group;
+  sunMaterial: THREE.ShaderMaterial;
+  haloMaterial: THREE.SpriteMaterial;
+  sunTexture: THREE.Texture;
+} {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const loader = new THREE.TextureLoader();
+  const sunTexture = loader.load('/src/assets/images/real_sunset_sun.webp');
+  sunTexture.colorSpace = THREE.SRGBColorSpace;
+  sunTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  sunTexture.magFilter = THREE.LinearFilter;
+  sunTexture.anisotropy = maxAnisotropy;
+
+  // Soft warm crimson-amber sunset atmospheric corona (restrained so zero whiteout occurs)
+  const haloMaterial = new THREE.SpriteMaterial({
+    map: haloTexture,
+    color: 0xff6424,
+    transparent: true,
+    opacity: 0.0,
+    fog: false,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const haloSprite = new THREE.Sprite(haloMaterial);
+  haloSprite.position.copy(SUNSET_SUN_DIR).multiplyScalar(196);
+  haloSprite.scale.set(138, 138, 1);
+  haloSprite.renderOrder = -7;
+  group.add(haloSprite);
+
+  // Monumental real photographic setting Sun disk hovering majestically over the open Sunset Lagoon horizon
+  const sunGeo = new THREE.PlaneGeometry(72, 72);
+  const sunMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uSunMap: { value: sunTexture },
+      uOpacity: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uSunMap;
+      uniform float uOpacity;
+      uniform float uTime;
+      varying vec2 vUv;
+
+      void main() {
+        if (uOpacity < 0.005) discard;
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        if (r > 0.98) discard;
+
+        // Normalized solar radius (solar photosphere edge at rDisk = 1.0 -> r = 0.66)
+        float rDisk = r / 0.66;
+
+        // Subtle atmospheric mirage refraction wave along the lower solar rim near the horizon
+        float mirageWave = sin(p.y * 42.0 + uTime * 1.8) * 0.0045 * smoothstep(0.55, 1.02, rDisk) * smoothstep(0.25, -0.85, p.y);
+        float rMirage = length(p + vec2(mirageWave, 0.0)) / 0.66;
+
+        // Sample real photosphere granulation from the inner bright solar region of real_sunset_sun.webp
+        vec2 innerUv = clamp(vec2(0.5) + p * 0.34, 0.16, 0.84);
+        vec3 photoTex = texture2D(uSunMap, innerUv).rgb;
+        float granLuma = dot(photoTex, vec3(0.299, 0.587, 0.114));
+        float granulation = clamp(0.88 + (granLuma - 0.52) * 0.34, 0.78, 1.08);
+
+        // Physical Eddington-Barbier 3D spherical solar limb darkening: mu = cos(theta) = sqrt(1 - rDisk^2)
+        float mu = sqrt(max(0.0, 1.0 - min(1.0, rMirage * rMirage)));
+        float limbDark = pow(mu, 0.48);
+
+        // Vertical atmospheric Rayleigh extinction across the setting solar disk (warmer crimson-amber toward lower limb)
+        float horizonExtinction = smoothstep(0.65, -0.75, p.y);
+
+        // HDR Photosphere palette: incandescent golden-ivory core -> molten amber mid-disk -> glowing solar-orange limb
+        // All channels exceed the sunset sky backdrop so NormalBlending never darkens or greys the solar rim!
+        vec3 coreCol = vec3(1.38, 1.08, 0.54);
+        vec3 midCol = vec3(1.22, 0.74, 0.24);
+        vec3 limbCol = vec3(1.02, 0.44, 0.14);
+
+        vec3 diskCol = mix(limbCol, midCol, smoothstep(0.0, 0.55, limbDark));
+        diskCol = mix(diskCol, coreCol, smoothstep(0.38, 0.94, limbDark));
+        diskCol *= granulation;
+        diskCol = mix(diskCol, diskCol * vec3(1.0, 0.74, 0.48), horizonExtinction * 0.30);
+
+        // Smooth solar photosphere edge blending directly into the golden atmospheric halo (zero dark rim!)
+        float diskMask = 1.0 - smoothstep(0.92, 0.995, rMirage);
+        float finalAlpha = clamp(diskMask * uOpacity, 0.0, 1.0);
+        if (finalAlpha < 0.005) discard;
+
+        gl_FragColor = vec4(diskCol, finalAlpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+  });
+  const sunMesh = new THREE.Mesh(sunGeo, sunMaterial);
+  sunMesh.position.copy(SUNSET_SUN_DIR).multiplyScalar(190);
+  sunMesh.lookAt(0, 0, 0);
+  sunMesh.renderOrder = -6;
+  group.add(sunMesh);
+
+  return { group, sunMaterial, haloMaterial, sunTexture };
+}
+
 interface ShootingStarEntry {
   line: THREE.Line;
   material: THREE.LineBasicMaterial;
@@ -709,6 +845,7 @@ function createShootingStars(): {
 
 function createTerrainRibbon(
   terrainTexture: THREE.Texture,
+  snowTexture: THREE.Texture,
   fogColor: THREE.Color
 ): THREE.Mesh {
   const width = 104;
@@ -717,20 +854,23 @@ function createTerrainRibbon(
   const geo = new THREE.PlaneGeometry(width, length, 80, 180);
   geo.rotateX(-Math.PI / 2);
 
-  const mat = createTerrainShaderMaterial(terrainTexture, fogColor);
+  const mat = createTerrainShaderMaterial(terrainTexture, snowTexture, fogColor);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -5;
   return mesh;
 }
 
-function createLakeSurface(fogColor: THREE.Color): THREE.Mesh {
+function createLakeSurface(
+  snowTexture: THREE.Texture,
+  fogColor: THREE.Color
+): THREE.Mesh {
   const width = 54;
   const length = 164;
   const geo = new THREE.PlaneGeometry(width, length, 64, 196);
   geo.rotateX(-Math.PI / 2);
 
-  const mat = createLakeShaderMaterial(fogColor);
+  const mat = createLakeShaderMaterial(snowTexture, fogColor);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -3;
@@ -1166,6 +1306,10 @@ export class ValleyEngine {
   private readonly starPoints: THREE.Points;
   private readonly starMaterial: THREE.ShaderMaterial;
   private readonly moonGroup: THREE.Group;
+  private readonly sunsetSunGroup: THREE.Group;
+  private readonly sunsetSunMaterial: THREE.ShaderMaterial;
+  private readonly sunsetHaloMaterial: THREE.SpriteMaterial;
+  private readonly sunsetSunTexture: THREE.Texture;
   private readonly shootingStarGroup: THREE.Group;
   private readonly shootingStars: ShootingStarEntry[];
   private readonly terrainMesh: THREE.Mesh;
@@ -1187,6 +1331,8 @@ export class ValleyEngine {
   private readonly ecosystem: EcosystemController;
   private readonly wildlife: WildlifeController;
   private readonly cosmos: CosmicVaultController;
+  private readonly alpineSnow: AlpineSnowVaultController;
+  private readonly cosmicSea: CosmicSeaController;
   private readonly envRT: THREE.WebGLRenderTarget;
 
   private readonly mouseTarget = new THREE.Vector2(0, 0);
@@ -1296,6 +1442,7 @@ export class ValleyEngine {
     );
     this.textures = createValleyTextures();
     this.textures.terrainTexture.anisotropy = maxAnisotropy;
+    this.textures.snowTexture.anisotropy = maxAnisotropy;
 
     // 1. Night sky, Milky Way stardust & distant moonlit mountain silhouettes
     this.skyMesh = createSkyBackdrop();
@@ -1315,6 +1462,17 @@ export class ValleyEngine {
     );
     this.scene.add(this.moonGroup);
 
+    // 1c-2. Giant photorealistic setting Sun for Station 08 (Atardecer)
+    const sunsetSun = createRealSunsetSun(
+      maxAnisotropy,
+      this.textures.moonHaloTexture
+    );
+    this.sunsetSunGroup = sunsetSun.group;
+    this.sunsetSunMaterial = sunsetSun.sunMaterial;
+    this.sunsetHaloMaterial = sunsetSun.haloMaterial;
+    this.sunsetSunTexture = sunsetSun.sunTexture;
+    this.scene.add(this.sunsetSunGroup);
+
     // 1d. Occasional delicate shooting stars across the upper night sky
     const meteors = createShootingStars();
     this.shootingStarGroup = meteors.group;
@@ -1325,15 +1483,24 @@ export class ValleyEngine {
     this.cosmos = createCosmicVault(maxAnisotropy);
     this.scene.add(this.cosmos.group);
 
+    // 1f. Station 07 Photorealistic Alpine Snow-Capped Mountain Peaks + Live Aurora Borealis Vault
+    this.alpineSnow = createAlpineSnowVault(maxAnisotropy);
+    this.scene.add(this.alpineSnow.group);
+
+    // 1g. Stations 09-13 Bioluminescent Whales, Manta Rays, Jellyfish, Sea Turtles & Dolphins beneath the Cosmic Mirror Lake
+    this.cosmicSea = createCosmicSeaLife(maxAnisotropy);
+    this.scene.add(this.cosmicSea.group);
+
     // 2. Sculpted multi-biome relief valley terrain ribbon
     this.terrainMesh = createTerrainRibbon(
       this.textures.terrainTexture,
+      this.textures.snowTexture,
       fogColor
     );
     this.scene.add(this.terrainMesh);
 
-    // 2b. Animated reflective nocturnal lakes nestled in carved valley basins
-    this.lakeMesh = createLakeSurface(fogColor);
+    // 2b. Animated reflective nocturnal lakes & Station 07 photographic alpine snow sled track
+    this.lakeMesh = createLakeSurface(this.textures.snowTexture, fogColor);
     this.scene.add(this.lakeMesh);
 
     // 2c. Instanced mossy basalt boulders & shoreline stones
@@ -1931,36 +2098,42 @@ export class ValleyEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    // Evaluate continuous dusk -> starlit midnight aurora -> golden misty dawn atmosphere phase!
+    // Evaluate continuous dusk -> starlit midnight aurora -> golden-crimson sunset -> deep space!
     const atmo = getAtmospherePhase(this.camera.position.z);
-    this.dynamicFogColor.setRGB(atmo.fogR, atmo.fogG, atmo.fogB);
+    // Keep sunset valley fog warm plum-amber rather than overly bright haze
+    const sunsetFogScale = 1 - atmo.dawnFactor * 0.34;
+    this.dynamicFogColor.setRGB(
+      atmo.fogR * sunsetFogScale,
+      atmo.fogG * (1 - atmo.dawnFactor * 0.48),
+      atmo.fogB * (1 - atmo.dawnFactor * 0.36)
+    );
     this.sceneFog.color.copy(this.dynamicFogColor);
 
-    // Smoothly shift PBR scene lighting temperature from silver moonlight to warm golden misty dawn
+    // Smoothly shift PBR scene lighting from silver moonlight to rich golden-crimson sunset (no harsh glare!)
     this.hemiLight.color.setRGB(
-      0.32 + atmo.dawnFactor * 0.44,
-      0.44 + atmo.dawnFactor * 0.18,
-      0.62 - atmo.dawnFactor * 0.14
+      0.32 + atmo.dawnFactor * 0.32,
+      0.44 + atmo.dawnFactor * 0.02,
+      0.62 - atmo.dawnFactor * 0.24
     );
     this.hemiLight.groundColor.setRGB(
-      0.05 + atmo.dawnFactor * 0.14,
-      0.08 + atmo.dawnFactor * 0.07,
-      0.13 - atmo.dawnFactor * 0.03
+      0.05 + atmo.dawnFactor * 0.08,
+      0.08 + atmo.dawnFactor * 0.02,
+      0.13 - atmo.dawnFactor * 0.05
     );
-    this.hemiLight.intensity = 0.96 + atmo.dawnFactor * 0.38;
+    this.hemiLight.intensity = 0.94 + atmo.dawnFactor * 0.14;
     this.moonKeyLight.color.setRGB(
-      0.64 + atmo.dawnFactor * 0.36,
-      0.78 - atmo.dawnFactor * 0.08,
-      0.96 - atmo.dawnFactor * 0.44
+      0.64 + atmo.dawnFactor * 0.34,
+      0.78 - atmo.dawnFactor * 0.24,
+      0.96 - atmo.dawnFactor * 0.62
     );
-    this.moonKeyLight.intensity = 1.9 + atmo.dawnFactor * 0.52;
+    this.moonKeyLight.intensity = 1.85 + atmo.dawnFactor * 0.16;
     this.moonRearRim.color.setRGB(
-      0.35 + atmo.dawnFactor * 0.46,
-      0.47 + atmo.dawnFactor * 0.12,
-      0.67 - atmo.dawnFactor * 0.25
+      0.35 + atmo.dawnFactor * 0.34,
+      0.47 - atmo.dawnFactor * 0.06,
+      0.67 - atmo.dawnFactor * 0.32
     );
 
-    // Keep sky dome, real starfield, full moon, cosmic observatory vault & shooting stars anchored at astronomical infinity
+    // Keep sky dome, real starfield, full moon, giant setting sun & cosmic vault anchored at astronomical infinity
     this.skyMesh.position.copy(this.camera.position);
     const skyMat = this.skyMesh.material as THREE.ShaderMaterial;
     skyMat.uniforms.uTime.value = this.elapsed;
@@ -1978,15 +2151,36 @@ export class ValleyEngine {
     this.starMaterial.uniforms.uStarVis.value = atmo.starVisibility;
 
     this.moonGroup.position.copy(this.camera.position);
-    // Smoothly yield the foreground moon to the 5 sequential Cosmic Observatory stations!
-    const moonFade = Math.max(0, 1 - atmo.cosmosFactor * 1.45);
+    // Smoothly yield the Moon to BOTH the Giant Real Setting Sun (Station 08) and the 5 Cosmic Observatory stations!
+    const moonFade = Math.max(
+      0,
+      (1 - atmo.cosmosFactor * 1.45) * (1 - atmo.dawnFactor * 1.45)
+    );
     this.moonGroup.visible = moonFade > 0.02;
     const haloSprite = this.moonGroup.children[0] as THREE.Sprite | undefined;
     if (haloSprite) {
       const haloBreath = 1 + Math.sin(this.elapsed * 0.45) * 0.035;
       haloSprite.scale.set(36 * haloBreath, 36 * haloBreath, 1);
       (haloSprite.material as THREE.SpriteMaterial).opacity =
-        (0.30 + Math.sin(this.elapsed * 0.45) * 0.04) * (1 - atmo.dawnFactor * 0.5) * moonFade;
+        (0.30 + Math.sin(this.elapsed * 0.45) * 0.04) * moonFade;
+    }
+
+    // Giant Photorealistic Setting Sun rising into view across Station 08 (Atardecer)
+    this.sunsetSunGroup.position.copy(this.camera.position);
+    const sunFade = Math.max(
+      0,
+      Math.min(1, atmo.dawnFactor * 1.35) * (1 - atmo.cosmosFactor * 1.4)
+    );
+    this.sunsetSunGroup.visible = sunFade > 0.01;
+    if (this.sunsetSunGroup.visible) {
+      this.sunsetSunMaterial.uniforms.uOpacity.value = sunFade;
+      this.sunsetSunMaterial.uniforms.uTime.value = this.elapsed;
+      const sunHaloBreath = 1 + Math.sin(this.elapsed * 0.5) * 0.03;
+      const sunHalo = this.sunsetSunGroup.children[0] as THREE.Sprite | undefined;
+      if (sunHalo) {
+        sunHalo.scale.set(132 * sunHaloBreath, 132 * sunHaloBreath, 1);
+      }
+      this.sunsetHaloMaterial.opacity = 0.16 * sunFade;
     }
 
     this.cosmos.update(
@@ -2001,6 +2195,17 @@ export class ValleyEngine {
       },
       this.elapsed,
       state.progress
+    );
+    this.alpineSnow.update(
+      this.camera.position,
+      atmo.glacierFactor,
+      this.elapsed,
+      state.progress
+    );
+    this.cosmicSea.update(
+      this.camera.position.z,
+      atmo.cosmosFactor,
+      this.elapsed
     );
     this.shootingStarGroup.position.copy(this.camera.position);
 
@@ -2030,7 +2235,7 @@ export class ValleyEngine {
       }
     }
 
-    // Sync terrain ribbon, reflective lakes/waterfall, boulders & flora uniforms with dynamic 9-biome atmosphere
+    // Sync terrain ribbon, reflective lakes/waterfall, boulders & flora uniforms with dynamic 13-station atmosphere
     const terrainMat = this.terrainMesh.material as THREE.ShaderMaterial;
     terrainMat.uniforms.uCameraZ.value = this.camera.position.z;
     terrainMat.uniforms.uTime.value = this.elapsed;
@@ -2052,7 +2257,12 @@ export class ValleyEngine {
       this.camera.position.z,
       this.elapsed
     );
-    lakeMat.uniforms.uRainIntensity.value = rainIntensity;
+    // Replace drizzle rain with gentle snowfall across the snowy alpine mountains (Station 07) and clear during Sunset (Station 08)
+    const effectiveRain =
+      rainIntensity *
+      (1 - Math.min(1, atmo.glacierFactor * 1.35)) *
+      (1 - Math.min(1, atmo.dawnFactor * 1.35));
+    lakeMat.uniforms.uRainIntensity.value = effectiveRain;
 
     const boulderMat = this.boulderMesh.material as THREE.ShaderMaterial;
     boulderMat.uniforms.uCameraZ.value = this.camera.position.z;
@@ -2093,7 +2303,7 @@ export class ValleyEngine {
 
     this.rainMaterial.uniforms.uTime.value = this.elapsed;
     this.rainMaterial.uniforms.uCameraPos.value.copy(this.camera.position);
-    this.rainMaterial.uniforms.uRainIntensity.value = rainIntensity;
+    this.rainMaterial.uniforms.uRainIntensity.value = effectiveRain;
     this.rainMaterial.uniforms.uFogColor.value.copy(this.dynamicFogColor);
 
     for (let m = 0; m < this.cascadeMaterials.length; m++) {
@@ -2101,18 +2311,19 @@ export class ValleyEngine {
       this.cascadeMaterials[m].uniforms.uFogColor.value.copy(this.dynamicFogColor);
     }
 
-    // Drive spatial WebAudio environment (waterfall roar, bamboo wind rustle & distant bronze temple bells)
+    // Drive spatial WebAudio environment (waterfall roar, bamboo wind, alpine snow glide & temple bells)
     const templeProx = getTempleProximity(this.camera.position.z);
     this.audioStore.updateEnvironment(
       this.smoothWaterfall,
       templeProx,
-      rainIntensity
+      effectiveRain,
+      atmo.glacierFactor
     );
 
-    // Update hero wooden rowboat + seated rowing traveler, expansive 720u 6-biome ecosystem & nocturnal wildlife
+    // Update hero wooden rowboat <-> alpine wooden sled ("trineo"), seated traveler, ecosystem & wildlife
     const boatPose = sampleBoatPose(state.progress, this.elapsed);
     lakeMat.uniforms.uBoatPos.value.set(boatPose.x, boatPose.y, boatPose.z);
-    this.boat.update(boatPose, this.elapsed);
+    this.boat.update(boatPose, this.elapsed, atmo.glacierFactor);
     this.ecosystem.update(this.camera.position.z, this.elapsed);
     this.wildlife.update(this.camera.position.z, this.elapsed, boatPose.z);
 
@@ -2169,9 +2380,9 @@ export class ValleyEngine {
       const nearFade = THREE.MathUtils.smoothstep(dist, 12, 30);
       const farFade = 1 - THREE.MathUtils.smoothstep(dist, 98, 138);
       const breath = 0.78 + 0.22 * Math.sin(this.elapsed * 0.55 + ray.phase);
-      const dawnBoost = 1.0 + atmo.dawnFactor * 0.72;
+      const dawnClear = Math.max(0, 1 - atmo.dawnFactor * 1.45);
       ray.sprite.material.opacity =
-        ray.baseOpacity * nearFade * farFade * breath * dawnBoost * (1 - atmo.cosmosFactor * 0.92) * state.introProgress;
+        ray.baseOpacity * nearFade * farFade * breath * dawnClear * (1 - atmo.cosmosFactor * 0.92) * state.introProgress;
     }
 
     // Wrap drifting nocturnal valley, lake & waterfall plunge mist wisps
@@ -2204,6 +2415,7 @@ export class ValleyEngine {
         farFade *
         lakeBoost *
         breath *
+        Math.max(0, 1 - atmo.dawnFactor * 1.45) *
         (1 - atmo.cosmosFactor * 0.85) *
         state.introProgress;
     }
@@ -2344,10 +2556,13 @@ export class ValleyEngine {
 
     this.audioStore.dispose();
     this.textures.dispose();
+    this.sunsetSunTexture.dispose();
     this.boat.dispose();
     this.ecosystem.dispose();
     this.wildlife.dispose();
     this.cosmos.dispose();
+    this.alpineSnow.dispose();
+    this.cosmicSea.dispose();
     this.envRT.dispose();
 
     this.scene.traverse((obj) => {

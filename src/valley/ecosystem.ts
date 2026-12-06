@@ -131,11 +131,11 @@ function createPineBoughTexture(maxAnisotropy: number): THREE.CanvasTexture {
             side * (0.48 + rng() * 0.58) +
             (rng() - 0.5) * 0.22;
           const nLen = spread * (0.55 + rng() * 0.65);
-          // Darker inner needles, slightly moonlit spruce tips at outer edges
-          const tipLift = t * 18 + rng() * 14;
-          const r = Math.round(14 + tipLift * 0.55);
-          const g = Math.round(34 + tipLift * 1.15);
-          const bl = Math.round(28 + tipLift * 0.95);
+          // Balanced needle base luminance so per-biome instanceColor (emerald, frost silver, or sunset amber) tints cleanly
+          const tipLift = t * 20 + rng() * 14;
+          const r = Math.round(28 + tipLift * 0.95);
+          const g = Math.round(36 + tipLift * 1.10);
+          const bl = Math.round(26 + tipLift * 0.85);
           ctx.strokeStyle = `rgba(${r}, ${g}, ${bl}, ${0.86 + rng() * 0.14})`;
           ctx.lineWidth = 1.9 + rng() * 1.8;
           ctx.beginPath();
@@ -351,7 +351,62 @@ function createNaturalBasaltTextures(maxAnisotropy: number): TexturePair {
   return { map, bumpMap };
 }
 
-function createLilyPadTexture(): THREE.CanvasTexture {
+/**
+ * Loads a botanical macro photograph isolated on pure #000000 black into a crisp alpha-cutout
+ * CanvasTexture (converting dark studio background cleanly into true alpha transparency).
+ */
+function loadBotanicalCutoutTexture(
+  url: string,
+  maxAnisotropy: number,
+  fallbackCanvas: HTMLCanvasElement,
+  lumaThreshold = 14
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = fallbackCanvas.width;
+  canvas.height = fallbackCanvas.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(fallbackCanvas, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const targetSize = 512;
+    canvas.width = targetSize;
+    canvas.height = targetSize;
+    ctx.clearRect(0, 0, targetSize, targetSize);
+    ctx.drawImage(img, 0, 0, targetSize, targetSize);
+    const imgData = ctx.getImageData(0, 0, targetSize, targetSize);
+    const d = imgData.data;
+    const softSpan = 28;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      const maxCh = Math.max(r, g, b);
+      const luma = r * 0.299 + g * 0.587 + b * 0.114;
+      const keyVal = Math.max(luma, maxCh * 0.85);
+      if (keyVal <= lumaThreshold) {
+        d[i + 3] = 0;
+      } else if (keyVal < lumaThreshold + softSpan) {
+        const alpha = Math.round(((keyVal - lumaThreshold) / softSpan) * 255);
+        d[i + 3] = alpha;
+      } else {
+        d[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    tex.needsUpdate = true;
+  };
+  img.src = url;
+
+  return tex;
+}
+
+function createLilyPadTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -377,9 +432,12 @@ function createLilyPadTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return loadBotanicalCutoutTexture(
+    '/src/assets/images/real_lotus_lily.webp',
+    maxAnisotropy,
+    canvas,
+    12
+  );
 }
 
 function createWarmGlowSpriteTex(): THREE.CanvasTexture {
@@ -3711,432 +3769,6 @@ function createAutumnMapleTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
-/**
-/**
- * Generates high-resolution procedural PBR maps for photorealistic glacial icebergs & sea-ice floes:
- * - Albedo: stratified blue-turquoise glacial core veins, fractured white frost fissures & compressed snow firn.
- * - Bump: conchoidal ice fracture planes, wind-scoured melt-scalloped flutes & crystalline cleavage steps.
- * - Roughness: glassy wet blue-ice facets (0.09-0.20) contrasting with powdery matte snow-crust (0.76-0.92).
- */
-function createGlacialIceTextures(maxAnisotropy: number): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
-  const size = 512;
-  const rng = createRng(94107);
-
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = size;
-  colorCanvas.height = size;
-  const cCtx = colorCanvas.getContext('2d')!;
-
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = size;
-  bumpCanvas.height = size;
-  const bCtx = bumpCanvas.getContext('2d')!;
-
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const rCtx = roughCanvas.getContext('2d')!;
-
-  // Base compacted glacier ice gradient (stratified compressed blue-white ice layers)
-  const baseGrad = cCtx.createLinearGradient(0, 0, 0, size);
-  baseGrad.addColorStop(0.0, '#eef7fc');
-  baseGrad.addColorStop(0.28, '#cfe8f6');
-  baseGrad.addColorStop(0.62, '#8ac6e4');
-  baseGrad.addColorStop(0.86, '#4c99c4');
-  baseGrad.addColorStop(1.0, '#2a6f99');
-  cCtx.fillStyle = baseGrad;
-  cCtx.fillRect(0, 0, size, size);
-
-  bCtx.fillStyle = '#808080';
-  bCtx.fillRect(0, 0, size, size);
-
-  // Mid-gloss icy base roughness
-  rCtx.fillStyle = '#484848';
-  rCtx.fillRect(0, 0, size, size);
-
-  // 1. Annual glacial compression strata bands (horizontal/gently wavy sedimentary ice layers)
-  for (let i = 0; i < 42; i++) {
-    const y = (i / 42) * size + (rng() - 0.5) * 8;
-    const thickness = 3 + rng() * 14;
-    const isSnowLayer = rng() > 0.44;
-    cCtx.fillStyle = isSnowLayer
-      ? `rgba(235, 247, 255, ${0.14 + rng() * 0.24})`
-      : `rgba(24, 96, 146, ${0.10 + rng() * 0.20})`;
-    cCtx.beginPath();
-    cCtx.moveTo(0, y);
-    for (let x = 0; x <= size; x += 32) {
-      cCtx.lineTo(x, y + Math.sin(x * 0.022 + i * 0.8) * (3 + rng() * 4));
-    }
-    cCtx.lineTo(size, y + thickness);
-    cCtx.lineTo(0, y + thickness);
-    cCtx.closePath();
-    cCtx.fill();
-
-    // Snow layers are rougher/matte; pure blue ice layers are glassy smooth!
-    rCtx.fillStyle = isSnowLayer
-      ? `rgba(218, 218, 218, ${0.22 + rng() * 0.28})`
-      : `rgba(26, 26, 26, ${0.25 + rng() * 0.30})`;
-    rCtx.fillRect(0, y, size, thickness);
-  }
-
-  // 2. Wind-scoured & melt-scalloped glacial dimples / ablation flutes (signature texture of real icebergs!)
-  for (let i = 0; i < 240; i++) {
-    const cx = rng() * size;
-    const cy = rng() * size;
-    const rx = 10 + rng() * 34;
-    const ry = 7 + rng() * 22;
-    const rot = (rng() - 0.5) * 0.9;
-
-    const gradB = bCtx.createRadialGradient(cx, cy, 1, cx, cy, rx);
-    gradB.addColorStop(0.0, 'rgba(42, 42, 42, 0.34)');
-    gradB.addColorStop(0.75, 'rgba(135, 135, 135, 0.14)');
-    gradB.addColorStop(1.0, 'rgba(205, 205, 205, 0.0)');
-    bCtx.save();
-    bCtx.translate(cx, cy);
-    bCtx.rotate(rot);
-    bCtx.scale(1, ry / rx);
-    bCtx.fillStyle = gradB;
-    bCtx.beginPath();
-    bCtx.arc(0, 0, rx, 0, Math.PI * 2);
-    bCtx.fill();
-    bCtx.restore();
-
-    cCtx.save();
-    cCtx.translate(cx, cy);
-    cCtx.rotate(rot);
-    cCtx.scale(1, ry / rx);
-    cCtx.fillStyle =
-      rng() > 0.5
-        ? `rgba(255, 255, 255, ${0.05 + rng() * 0.09})`
-        : `rgba(18, 86, 134, ${0.06 + rng() * 0.11})`;
-    cCtx.beginPath();
-    cCtx.arc(0, 0, rx, 0, Math.PI * 2);
-    cCtx.fill();
-    cCtx.restore();
-  }
-
-  // 3. Sharp internal crystalline fractures, tension cracks & compressed air-bubble veins
-  for (let i = 0; i < 65; i++) {
-    let x = rng() * size;
-    let y = rng() * size;
-    const segs = 3 + Math.floor(rng() * 5);
-    const angleBase = (rng() - 0.5) * Math.PI;
-    const isBrightCrack = rng() > 0.38;
-
-    cCtx.strokeStyle = isBrightCrack
-      ? `rgba(244, 252, 255, ${0.28 + rng() * 0.42})`
-      : `rgba(12, 62, 108, ${0.26 + rng() * 0.36})`;
-    cCtx.lineWidth = 0.8 + rng() * 1.9;
-    bCtx.strokeStyle = isBrightCrack
-      ? 'rgba(230, 230, 230, 0.55)'
-      : 'rgba(24, 24, 24, 0.62)';
-    bCtx.lineWidth = cCtx.lineWidth + 0.6;
-
-    cCtx.beginPath();
-    bCtx.beginPath();
-    cCtx.moveTo(x, y);
-    bCtx.moveTo(x, y);
-    for (let s = 0; s < segs; s++) {
-      const len = 14 + rng() * 34;
-      const a = angleBase + (rng() - 0.5) * 0.85;
-      x += Math.cos(a) * len;
-      y += Math.sin(a) * len;
-      cCtx.lineTo(x, y);
-      bCtx.lineTo(x, y);
-    }
-    cCtx.stroke();
-    bCtx.stroke();
-  }
-
-  // 4. Fine sparkling frost crystal & trapped micro-bubble stipple
-  for (let i = 0; i < 900; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const r = 0.7 + rng() * 2.1;
-    cCtx.fillStyle = `rgba(240, 250, 255, ${0.08 + rng() * 0.16})`;
-    cCtx.fillRect(x, y, r, r);
-    bCtx.fillStyle = rng() > 0.5 ? 'rgba(210,210,210,0.22)' : 'rgba(60,60,60,0.22)';
-    bCtx.fillRect(x, y, r, r);
-  }
-
-  const map = new THREE.CanvasTexture(colorCanvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(2.2, 2.2);
-  map.anisotropy = maxAnisotropy;
-
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(2.2, 2.2);
-  bumpMap.anisotropy = maxAnisotropy;
-
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(2.2, 2.2);
-  roughnessMap.anisotropy = maxAnisotropy;
-
-  return { map, bumpMap, roughnessMap };
-}
-
-/**
- * Applies physical glacial vertex shading + clean triplanar-style UVs to an iceberg geometry:
- * - Wet wave-eroded waterline base: deep saturated Arctic teal-sapphire (#14567c)
- * - Steep fractured vertical crystal cliffs: translucent glacial cerulean (#64b7e2 -> #a8dcf4)
- * - Wind-packed flat upper ledges & ridges: crisp natural alpine snow-firn (#e8f4fc -> #ffffff)
- */
-function applyGlacialVertexShading(
-  geo: THREE.BufferGeometry,
-  maxHeight: number,
-  snowThreshold = 0.56
-): void {
-  geo.computeVertexNormals();
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const norm = geo.attributes.normal as THREE.BufferAttribute;
-  const uvs = new Float32Array(pos.count * 2);
-  const colors = new Float32Array(pos.count * 3);
-
-  const deepWaterIce = new THREE.Color('#134f78');
-  const coreGlacierBlue = new THREE.Color('#4fa4d4');
-  const brightCrystalIce = new THREE.Color('#a8dcf5');
-  const snowWhite = new THREE.Color('#eff7fc');
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const nx = norm.getX(i);
-    const ny = norm.getY(i);
-    const nz = norm.getZ(i);
-
-    // Seamless triplanar-like projection so glacial strata wrap horizontally without stretching
-    const u = Math.abs(nx) > Math.abs(nz) ? z * 0.28 : x * 0.28;
-    const v = y * 0.28 + Math.sin(x * 0.6 + z * 0.5) * 0.04;
-    uvs[i * 2] = u;
-    uvs[i * 2 + 1] = v;
-
-    const hNorm = Math.max(0, Math.min(1, (y + 0.35) / Math.max(0.5, maxHeight)));
-    const cavityNoise =
-      0.5 + 0.5 * Math.sin(x * 2.3 + y * 1.7) * Math.cos(z * 2.1 - y * 1.4);
-
-    // Base vertical ice absorption gradient: dense deep blue near water -> translucent ice higher up
-    tmp.copy(deepWaterIce).lerp(coreGlacierBlue, Math.min(1, hNorm * 1.45));
-    tmp.lerp(brightCrystalIce, Math.max(0, hNorm - 0.32) * 0.85 * (0.65 + 0.35 * cavityNoise));
-
-    // Compressed snow & frost accumulates naturally on upward-facing ledges and windward crests
-    const snowMask = Math.max(
-      0,
-      Math.min(
-        1,
-        (ny - snowThreshold) / (1.0 - snowThreshold) * 1.35 +
-          (hNorm > 0.72 ? (hNorm - 0.72) * 1.1 : 0) -
-          (hNorm < 0.16 ? 0.85 : 0)
-      )
-    );
-    tmp.lerp(snowWhite, snowMask * 0.92);
-
-    colors[i * 3] = tmp.r;
-    colors[i * 3 + 1] = tmp.g;
-    colors[i * 3 + 2] = tmp.b;
-  }
-
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-}
-
-/**
- * Builds Archetype A: Towering Sculpted Patagonian / Arctic Glacial Iceberg (serac cliff massif)
- * with realistic fractured vertical cleavage walls, melt-scalloped wave-cut notches, overhanging
- * crystalline ridges, and wind-packed snow upper shelves (zero low-poly plastic cones!).
- */
-function createGlacialPinnacleIcebergGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const masses = [
-    // Primary jagged glacial cliff massif
-    { x: 0.0, y: 0.0, z: 0.0, sx: 2.35, sy: 3.15, sz: 1.95, ry: 0.25, rz: -0.08, seed: 1.3 },
-    // Secondary terraced shoulder ridge
-    { x: 1.65, y: -0.15, z: 0.55, sx: 1.75, sy: 1.85, sz: 1.55, ry: 1.32, rz: 0.12, seed: 3.1 },
-    // Fractured calving prow jutting toward the water
-    { x: -1.55, y: -0.25, z: -0.45, sx: 1.68, sy: 1.52, sz: 1.38, ry: -0.88, rz: -0.11, seed: 5.4 },
-    // Broad snow-drifted glacial skirt base anchored solidly below waterline
-    { x: 0.15, y: -0.42, z: 0.15, sx: 3.10, sy: 0.85, sz: 2.55, ry: 0.62, rz: 0.02, seed: 7.2 },
-  ];
-
-  for (const m of masses) {
-    const geo = new THREE.SphereGeometry(1.0, 22, 16);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      let vx = pos.getX(i);
-      let vy = pos.getY(i);
-      let vz = pos.getZ(i);
-
-      const ang = Math.atan2(vz, vx);
-      // Angular cleaved fracture planes (real icebergs break along sharp tectonic shear faces!)
-      const shearA = Math.abs(Math.sin(ang * 2.0 + m.seed)) * 0.24;
-      const shearB = Math.cos(ang * 3.0 - m.seed * 1.3) * 0.18;
-      const scallop = Math.sin(vx * 4.5 + vy * 5.2 + m.seed) * Math.cos(vz * 4.2 - m.seed) * 0.10;
-
-      // Natural terraced horizontal ice shelves & slight wave-cut notch near waterline
-      const yNorm = (vy + 1.0) * 0.5;
-      const waveNotch = 1.0 - 0.16 * Math.exp(-Math.pow((yNorm - 0.22) * 8.5, 2.0));
-      const cliffTaper = yNorm > 0.35 ? 1.0 - Math.pow((yNorm - 0.35) / 0.65, 1.45) * 0.44 : 1.06;
-      const shelfStep = 0.06 * Math.sin(yNorm * Math.PI * 5.0 + m.seed);
-
-      const radMod = (0.86 + shearA + shearB + scallop + shelfStep) * waveNotch * cliffTaper;
-      vx *= m.sx * radMod;
-      vz *= m.sz * radMod;
-
-      // Flatten top slightly into a natural wind-carved snow ridge rather than a needle point
-      const topFlatten = vy > 0.55 ? 0.55 + (vy - 0.55) * 0.48 : vy;
-      vy = (topFlatten + 0.72) * m.sy * (0.90 + 0.14 * Math.cos(ang * 2.0 + m.seed));
-      if (vy < -0.55) vy = -0.55;
-
-      pos.setXYZ(i, vx, vy, vz);
-    }
-    geo.rotateY(m.ry);
-    geo.rotateZ(m.rz);
-    geo.translate(m.x, m.y, m.z);
-    const nonIdx = geo.toNonIndexed();
-    geo.dispose();
-    parts.push(nonIdx);
-  }
-
-  const merged = mergeSimpleGeometries(parts);
-  parts.forEach((p) => p.dispose());
-  applyGlacialVertexShading(merged, 4.4, 0.52);
-  return merged;
-}
-
-/**
- * Builds Archetype B: Wide Stratified Antarctic Tabular Iceberg with steep cleaved glacial walls,
- * horizontal snow-covered plateau, and deep wave-eroded waterline undercut.
- */
-function createTabularIcebergGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(2.45, 2.85, 2.15, 28, 10, false);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-
-  for (let i = 0; i < pos.count; i++) {
-    let vx = pos.getX(i);
-    let vy = pos.getY(i);
-    let vz = pos.getZ(i);
-
-    const ang = Math.atan2(vz, vx);
-    const r = Math.hypot(vx, vz);
-    const yNorm = (vy + 1.075) / 2.15; // 0..1
-
-    // Irregular fractured polygonal perimeter (sharp vertical calving facets)
-    const perim =
-      0.84 +
-      0.22 * Math.sin(ang * 2.0 + 0.5) +
-      0.14 * Math.cos(ang * 3.0 - 1.1) +
-      0.09 * Math.sin(ang * 5.0 + 2.3) +
-      0.05 * Math.cos(ang * 7.0 - 0.4);
-
-    // Classic Antarctic waterline wave-cut undercut shelf!
-    const waterlineCut = 1.0 - 0.17 * Math.exp(-Math.pow((yNorm - 0.24) * 9.0, 2.0));
-    const wallFlute = 0.06 * Math.sin(ang * 11.0 + yNorm * 4.5);
-
-    if (r > 0.05) {
-      vx *= (perim + wallFlute) * waterlineCut;
-      vz *= (perim + wallFlute) * waterlineCut * 0.78;
-    }
-
-    // Gently sculpted undulating snow plateau on top with carved wind-drift ridge
-    if (yNorm > 0.88) {
-      const snowDrift =
-        0.24 * Math.sin(vx * 0.75 + 0.6) * Math.cos(vz * 0.85 - 0.4) +
-        0.12 * Math.cos(vx * 1.6 - vz * 1.2);
-      vy += snowDrift;
-    }
-    vy += 0.55; // seat waterline cleanly around y=0
-
-    pos.setXYZ(i, vx, vy, vz);
-  }
-
-  const nonIdx = geo.toNonIndexed();
-  geo.dispose();
-  applyGlacialVertexShading(nonIdx, 2.25, 0.58);
-  return nonIdx;
-}
-
-/**
- * Builds a photorealistic fractured floating sea-ice / river-ice floe with:
- * - Jagged cleaved upper snow-covered ice slab with snow-drift hummocks
- * - Submerged translucent deep-turquoise "ice foot" shelf protruding slightly wider underwater!
- */
-function createIceFloeGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-
-  // 1. Above-water jagged fractured ice slab with snow crust
-  const topSlab = new THREE.CylinderGeometry(1.52, 1.68, 0.28, 22, 3, false);
-  const tPos = topSlab.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < tPos.count; i++) {
-    let vx = tPos.getX(i);
-    let vy = tPos.getY(i);
-    let vz = tPos.getZ(i);
-    const ang = Math.atan2(vz, vx);
-    const jag =
-      0.78 +
-      0.24 * Math.sin(ang * 2.0 + 1.1) +
-      0.16 * Math.cos(ang * 4.0 - 0.6) +
-      0.09 * Math.sin(ang * 7.0 + 0.4);
-    const ridge =
-      vy > 0.05
-        ? 0.09 * Math.sin(vx * 1.9 + 0.7) * Math.cos(vz * 1.7 - 0.5) +
-          0.04 * Math.cos(vx * 3.8 + vz * 3.1)
-        : 0;
-    vx *= jag;
-    vz *= jag * 0.76;
-    vy = vy + 0.06 + ridge;
-    tPos.setXYZ(i, vx, vy, vz);
-  }
-  parts.push(topSlab.toNonIndexed());
-  topSlab.dispose();
-
-  // 2. Submerged translucent turquoise underwater "ice foot" shelf visible just beneath the water surface
-  const subShelf = new THREE.CylinderGeometry(1.88, 1.42, 0.34, 20, 2, false);
-  const sPos = subShelf.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < sPos.count; i++) {
-    let vx = sPos.getX(i);
-    let vy = sPos.getY(i);
-    let vz = sPos.getZ(i);
-    const ang = Math.atan2(vz, vx);
-    const jag =
-      0.80 +
-      0.22 * Math.sin(ang * 2.0 + 1.1) +
-      0.15 * Math.cos(ang * 4.0 - 0.6) +
-      0.07 * Math.sin(ang * 6.0 - 1.2);
-    vx *= jag;
-    vz *= jag * 0.78;
-    vy = vy - 0.22;
-    sPos.setXYZ(i, vx, vy, vz);
-  }
-  parts.push(subShelf.toNonIndexed());
-  subShelf.dispose();
-
-  // 3. Small fractured ice hummock resting on one edge of the floe for natural asymmetry
-  const hummock = new THREE.DodecahedronGeometry(0.46, 1);
-  const hPos = hummock.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < hPos.count; i++) {
-    const vx = hPos.getX(i);
-    const vy = hPos.getY(i);
-    const vz = hPos.getZ(i);
-    hPos.setXYZ(i, vx * 1.25, vy * 0.58 + 0.24, vz * 0.92);
-  }
-  hummock.translate(0.42, 0.02, -0.18);
-  parts.push(hummock.toNonIndexed());
-  hummock.dispose();
-
-  const merged = mergeSimpleGeometries(parts);
-  parts.forEach((p) => p.dispose());
-  applyGlacialVertexShading(merged, 0.55, 0.64);
-  return merged;
-}
-
 interface TreePlacement {
   baseZ: number;
   lateralX: number;
@@ -4177,7 +3809,7 @@ export function createValleyEcosystem(
   const bambooCulmTex = createBambooCulmTexture(maxAnisotropy);
   const bambooLeafTex = createBambooLeafTexture(maxAnisotropy);
   const willowCurtainTex = createWillowCurtainTexture(maxAnisotropy);
-  const lilyTex = createLilyPadTexture();
+  const lilyTex = createLilyPadTexture(maxAnisotropy);
   const glowTex = createWarmGlowSpriteTex();
 
   const disposables: { dispose: () => void }[] = [
@@ -4216,9 +3848,9 @@ export function createValleyEcosystem(
   });
   const pineMat = new THREE.MeshStandardMaterial({
     map: pineBoughTex,
-    color: 0x2a4f3d,
+    color: 0x4c6252,
     alphaTest: 0.34,
-    roughness: 0.97,
+    roughness: 0.96,
     metalness: 0.0,
     envMapIntensity: 0.06,
     side: THREE.DoubleSide,
@@ -4290,10 +3922,11 @@ export function createValleyEcosystem(
   });
   const lilyMat = new THREE.MeshStandardMaterial({
     map: lilyTex,
-    color: 0x3e744c,
-    roughness: 0.88,
+    color: 0xd4e8d8,
+    alphaTest: 0.25,
+    roughness: 0.72,
     metalness: 0.0,
-    envMapIntensity: 0.14,
+    envMapIntensity: 0.22,
     side: THREE.DoubleSide,
   });
   const lotusMat = new THREE.MeshStandardMaterial({
@@ -4523,12 +4156,12 @@ export function createValleyEcosystem(
   const tmpColor = new THREE.Color();
   for (let i = 0; i < treePlacements.length; i++) {
     const uTree = 1 - treePlacements[i].baseZ / VALLEY_LOOP_LENGTH;
-    if (uTree > 0.526) {
-      // Station 08 Golden Dawn Highlands: tall warm evergreen-cedar & russet-tinted redwood needles
+    if (uTree > 0.518) {
+      // Station 08 Golden Sunset Lagoon: sun-kissed golden-amber & sunset-bronze cypress & redwood needles
       tmpColor.setHSL(
-        0.34 + (treeRng() - 0.5) * 0.055,
-        0.36 + treeRng() * 0.16,
-        0.36 + treeRng() * 0.18
+        0.082 + (treeRng() - 0.5) * 0.035,
+        0.72 + treeRng() * 0.20,
+        0.38 + treeRng() * 0.14
       );
     } else if (uTree > 0.436) {
       // Station 07 Glacial Frost Valley: snow-dusted alpine frost pines (silvery blue-white needles!)
@@ -4987,14 +4620,21 @@ export function createValleyEcosystem(
   // =========================================================================
   // 2b. 60 SCULPTED SAKURA TREES, 54 AUTUMN MAPLE (MOMIJI) TREES, GLACIAL ICE SPIRES & ICE FLOES
   // =========================================================================
-  const sakuraTex = createSakuraBlossomTexture(maxAnisotropy);
+  const sakuraFallbackTex = createSakuraBlossomTexture(maxAnisotropy);
+  const sakuraTex = loadBotanicalCutoutTexture(
+    '/src/assets/images/real_sakura_branch.webp',
+    maxAnisotropy,
+    sakuraFallbackTex.image as HTMLCanvasElement,
+    18
+  );
+  sakuraFallbackTex.dispose();
   const sakuraBlossomMat = new THREE.MeshStandardMaterial({
     map: sakuraTex,
-    color: 0xfbe2ea,
-    emissive: new THREE.Color(0x28101a),
-    emissiveIntensity: 0.42,
-    alphaTest: 0.32,
-    roughness: 0.72,
+    color: 0xfff0f5,
+    emissive: new THREE.Color(0x28121c),
+    emissiveIntensity: 0.36,
+    alphaTest: 0.28,
+    roughness: 0.70,
     metalness: 0.0,
     side: THREE.DoubleSide,
     envMapIntensity: 0.28,
@@ -5022,10 +4662,6 @@ export function createValleyEcosystem(
     { u: 0.312, side: 1, lat: 15.0, scale: 1.20 },
     { u: 0.336, side: -1, lat: 14.4, scale: 1.18 },
     { u: 0.342, side: 1, lat: 14.2, scale: 1.16 },
-    { u: 0.536, side: -1, lat: 9.8, scale: 1.14 },
-    { u: 0.564, side: 1, lat: 10.2, scale: 1.18 },
-    { u: 0.584, side: -1, lat: 10.4, scale: 1.12 },
-    { u: 0.598, side: 1, lat: 9.8, scale: 1.10 },
   ];
   for (const hs of heroSakuraSpots) {
     sakuraPlacements.push({
@@ -5036,12 +4672,10 @@ export function createValleyEcosystem(
       phase: sakuraRng() * Math.PI * 2,
     });
   }
-  // 42 additional procedural Sakura trees across Headwaters, Gorge, Sanctuary & Dawn Highlands
-  for (let i = 0; i < 42; i++) {
-    const u = sakuraRng() * 0.606;
+  // 36 additional procedural Sakura trees across Headwaters, Gorge & Mirror Sanctuary (Stations 01..05)
+  for (let i = 0; i < 36; i++) {
+    const u = sakuraRng() * 0.344;
     if ((u > 0.080 && u < 0.114) || (u > 0.182 && u < 0.226)) continue;
-    if (u > 0.344 && u < 0.528) continue; // Autumn Maple & Glacier biomes have their own signature trees!
-    if (u > 0.604) continue; // Keep Stations 09..13 Cosmic Observatory open
     if (Math.abs(u - 0.038) < 0.008 || Math.abs(u - 0.328) < 0.008 || Math.abs(u - 0.248) < 0.008) continue;
     const side = sakuraRng() < 0.5 ? -1 : 1;
     if (Math.abs(u - 0.066) < 0.010 && side > 0) continue;
@@ -5084,7 +4718,7 @@ export function createValleyEcosystem(
   root.add(sakuraTrunkInst);
   root.add(sakuraBlossomInst);
 
-  // BIOME 6 (NEW): 54 Sculpted Japanese Autumn Maple (Momiji) Trees across u = 0.486..0.612 (2 draw calls!)
+  // BIOME 6 & BIOME 8: Sculpted Japanese Autumn Maple (Station 06) + Golden-Hour Sunset Amber Trees (Station 08)
   const mapleTex = createAutumnMapleTexture(maxAnisotropy);
   const mapleLeafMat = new THREE.MeshStandardMaterial({
     map: mapleTex,
@@ -5101,8 +4735,9 @@ export function createValleyEcosystem(
 
   const mapleRng = createRng(8429);
   const maplePlacements: WaterPropPlacement[] = [];
-  for (let i = 0; i < 54; i++) {
-    const u = 0.348 + (i / 54) * 0.088 + (mapleRng() - 0.5) * 0.003;
+  // 42 Scarlet Momiji trees in Station 06 (u = 0.348..0.436)
+  for (let i = 0; i < 42; i++) {
+    const u = 0.348 + (i / 42) * 0.088 + (mapleRng() - 0.5) * 0.003;
     const side = i % 2 === 0 ? -1 : 1;
     const lat = 8.4 + Math.pow(mapleRng(), 0.9) * 11.5;
     maplePlacements.push({
@@ -5110,6 +4745,20 @@ export function createValleyEcosystem(
       lateralX: side * lat,
       scale: 0.92 + mapleRng() * 0.54,
       rotY: side > 0 ? Math.PI + (mapleRng() - 0.5) * 0.7 : (mapleRng() - 0.5) * 0.7,
+      phase: mapleRng() * Math.PI * 2,
+    });
+  }
+  // 24 Sunlit Golden-Amber & Copper-Gold Trees framing the Station 08 Sunset Lagoon (u = 0.530..0.602)
+  for (let i = 0; i < 24; i++) {
+    const u = 0.530 + (i / 24) * 0.072 + (mapleRng() - 0.5) * 0.002;
+    const side = i % 2 === 0 ? -1 : 1;
+    if (Math.abs(u - 0.556) < 0.011 && side > 0) continue; // Keep Pavilion 2 clearing open
+    const lat = 12.4 + Math.pow(mapleRng(), 0.85) * 10.5;
+    maplePlacements.push({
+      baseZ: VALLEY_LOOP_LENGTH * (1 - u),
+      lateralX: side * lat,
+      scale: 1.02 + mapleRng() * 0.52,
+      rotY: side > 0 ? Math.PI + (mapleRng() - 0.5) * 0.65 : (mapleRng() - 0.5) * 0.65,
       phase: mapleRng() * Math.PI * 2,
     });
   }
@@ -5132,147 +4781,25 @@ export function createValleyEcosystem(
     new THREE.Color('#d42c44'), // Ruby twilight maple
     new THREE.Color('#f47228'), // Burnt vermilion
   ];
+  const sunsetGoldTreeTints = [
+    new THREE.Color('#ffbe3c'), // Sunlit golden-amber
+    new THREE.Color('#f59226'), // Molten sunset copper
+    new THREE.Color('#ffd054'), // Radiant golden-hour ginkgo/maple
+    new THREE.Color('#e46a20'), // Warm sunset bronze
+  ];
   for (let i = 0; i < maplePlacements.length; i++) {
-    mapleLeafInst.setColorAt(i, mapleTints[i % mapleTints.length]);
+    const uM = 1 - maplePlacements[i].baseZ / VALLEY_LOOP_LENGTH;
+    if (uM > 0.520) {
+      mapleLeafInst.setColorAt(i, sunsetGoldTreeTints[i % sunsetGoldTreeTints.length]);
+    } else {
+      mapleLeafInst.setColorAt(i, mapleTints[i % mapleTints.length]);
+    }
   }
   if (mapleLeafInst.instanceColor) mapleLeafInst.instanceColor.needsUpdate = true;
   root.add(mapleTrunkInst);
   root.add(mapleLeafInst);
 
-  // BIOME 7: Photorealistic Sculpted Glacial Icebergs (Pinnacled Seracs + Wave-Eroded Tabular Bergs) & Floating Sea-Ice Floes
-  const glacierIceMaps = createGlacialIceTextures(maxAnisotropy);
-  const glacierSpireGeo = createGlacialPinnacleIcebergGeometry();
-  const glacierTabularGeo = createTabularIcebergGeometry();
-
-  const glacierIceMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    map: glacierIceMaps.map,
-    bumpMap: glacierIceMaps.bumpMap,
-    bumpScale: 0.28,
-    roughnessMap: glacierIceMaps.roughnessMap,
-    roughness: 0.72,
-    metalness: 0.02,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.22,
-    vertexColors: true,
-    envMapIntensity: 0.95,
-  });
-  // Physical glacial subsurface cyan-turquoise light scattering + crisp moonlit icy rim highlight
-  glacierIceMat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      `
-      vec3 iceViewDir = normalize(vViewPosition);
-      float iceNdotV = clamp(abs(dot(normal, iceViewDir)), 0.0, 1.0);
-      float iceFresnel = pow(1.0 - iceNdotV, 2.8);
-      // Deep translucent glacial turquoise glow scattering through fractured crystal walls
-      vec3 iceSubsurface = vec3(0.055, 0.21, 0.34) * (0.28 + 0.72 * iceFresnel);
-      vec3 iceRim = vec3(0.58, 0.84, 0.98) * pow(1.0 - iceNdotV, 4.2) * 0.32;
-      gl_FragColor.rgb += iceSubsurface + iceRim;
-      #include <dithering_fragment>
-      `
-    );
-  };
-
-  const iceFloeGeo = createIceFloeGeometry();
-  const iceFloeMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    map: glacierIceMaps.map,
-    bumpMap: glacierIceMaps.bumpMap,
-    bumpScale: 0.16,
-    roughnessMap: glacierIceMaps.roughnessMap,
-    roughness: 0.78,
-    metalness: 0.02,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.28,
-    vertexColors: true,
-    envMapIntensity: 0.88,
-  });
-  iceFloeMat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      `
-      vec3 floeViewDir = normalize(vViewPosition);
-      float floeFresnel = pow(1.0 - clamp(abs(dot(normal, floeViewDir)), 0.0, 1.0), 3.0);
-      gl_FragColor.rgb += vec3(0.06, 0.22, 0.35) * (0.18 + 0.52 * floeFresnel);
-      #include <dithering_fragment>
-      `
-    );
-  };
-
-  disposables.push(
-    glacierIceMaps.map,
-    glacierIceMaps.bumpMap,
-    glacierIceMaps.roughnessMap,
-    glacierSpireGeo,
-    glacierTabularGeo,
-    glacierIceMat,
-    iceFloeGeo,
-    iceFloeMat
-  );
-
-  const glacierRng = createRng(7193);
-  const glacierSpirePlacements: WaterPropPlacement[] = [];
-  const glacierTabularPlacements: WaterPropPlacement[] = [];
-  for (let i = 0; i < 42; i++) {
-    const u = 0.438 + (i / 42) * 0.090 + (glacierRng() - 0.5) * 0.003;
-    const side = i % 2 === 0 ? -1 : 1;
-    const lat = 8.6 + glacierRng() * 12.2;
-    const placement: WaterPropPlacement = {
-      baseZ: VALLEY_LOOP_LENGTH * (1 - u),
-      lateralX: side * lat,
-      scale: 0.82 + glacierRng() * 0.92,
-      rotY: glacierRng() * Math.PI * 2,
-      phase: glacierRng() * Math.PI * 2,
-    };
-    if (i % 2 === 0) {
-      glacierSpirePlacements.push(placement);
-    } else {
-      glacierTabularPlacements.push(placement);
-    }
-  }
-  const glacierSpireInst = new THREE.InstancedMesh(
-    glacierSpireGeo,
-    glacierIceMat,
-    glacierSpirePlacements.length
-  );
-  glacierSpireInst.frustumCulled = false;
-  root.add(glacierSpireInst);
-
-  const glacierTabularInst = new THREE.InstancedMesh(
-    glacierTabularGeo,
-    glacierIceMat,
-    glacierTabularPlacements.length
-  );
-  glacierTabularInst.frustumCulled = false;
-  root.add(glacierTabularInst);
-
-  const iceFloePlacements: WaterPropPlacement[] = [];
-  for (let i = 0; i < 64; i++) {
-    const u = 0.440 + (i / 64) * 0.088 + (glacierRng() - 0.5) * 0.003;
-    const side = i % 2 === 0 ? -1 : 1;
-    // Keep central boat channel clear (|lat| >= 2.9) while scattering realistic floes & smaller brash ice chunks!
-    const isSmallBrash = i % 3 === 0;
-    const lat = isSmallBrash
-      ? 2.9 + glacierRng() * 6.4
-      : 3.6 + glacierRng() * 5.6;
-    iceFloePlacements.push({
-      baseZ: VALLEY_LOOP_LENGTH * (1 - u),
-      lateralX: side * lat,
-      scale: isSmallBrash
-        ? 0.28 + glacierRng() * 0.34
-        : 0.62 + glacierRng() * 0.86,
-      rotY: glacierRng() * Math.PI * 2,
-      phase: glacierRng() * Math.PI * 2,
-    });
-  }
-  const iceFloeInst = new THREE.InstancedMesh(
-    iceFloeGeo,
-    iceFloeMat,
-    iceFloePlacements.length
-  );
-  iceFloeInst.frustumCulled = false;
-  root.add(iceFloeInst);
+  // BIOME 7 uses real photographic snow-capped alpine peaks (snowAlpine.ts) + snow-covered pines + photographic powder ski run (zero polygon ice blocks!)
 
   // 380 Instanced Sculpted 3D Flowering Woodland Bushes & Twilight Lavender Clumps (Biome 6!)
   const bushGeos = createFloweringBushGeometries();
@@ -5339,10 +4866,18 @@ export function createValleyEcosystem(
     new THREE.Color('#e8685a'), // Crimson autumn rose
     new THREE.Color('#f0a458'), // Warm marigold amber
   ];
+  const sunsetGoldPalette = [
+    new THREE.Color('#ffba38'), // Radiant golden marigold
+    new THREE.Color('#f0822a'), // Warm sunset tangerine
+    new THREE.Color('#ffd668'), // Sunlit amber blossom
+    new THREE.Color('#e25c28'), // Burnished copper flower
+  ];
   for (let i = 0; i < bushPlacements.length; i++) {
     const uBush = 1 - bushPlacements[i].baseZ / VALLEY_LOOP_LENGTH;
     if (uBush > 0.346 && uBush < 0.438) {
       bushBloomInst.setColorAt(i, autumnLavenderPalette[i % autumnLavenderPalette.length]);
+    } else if (uBush > 0.520) {
+      bushBloomInst.setColorAt(i, sunsetGoldPalette[i % sunsetGoldPalette.length]);
     } else {
       bushBloomInst.setColorAt(i, bushFlowerPalette[i % bushFlowerPalette.length]);
     }
@@ -5386,9 +4921,14 @@ export function createValleyEcosystem(
       u = 0.530 + floatPetalRng() * 0.072;
       maxLat = 6.8;
     }
+    const side = floatPetalRng() < 0.5 ? -1 : 1;
+    const latX =
+      u > 0.520
+        ? side * (4.4 + floatPetalRng() * 3.8)
+        : (floatPetalRng() * 2 - 1) * maxLat;
     floatingPetalPlacements.push({
       baseZ: VALLEY_LOOP_LENGTH * (1 - u),
-      lateralX: (floatPetalRng() * 2 - 1) * maxLat,
+      lateralX: latX,
       scale: 0.72 + floatPetalRng() * 0.92,
       rotY: floatPetalRng() * Math.PI * 2,
       phase: floatPetalRng() * Math.PI * 2,
@@ -5404,6 +4944,8 @@ export function createValleyEcosystem(
     const uPetal = 1 - floatingPetalPlacements[i].baseZ / VALLEY_LOOP_LENGTH;
     if (uPetal > 0.346 && uPetal < 0.438) {
       floatingPetalInst.setColorAt(i, mapleTints[i % mapleTints.length]);
+    } else if (uPetal > 0.520) {
+      floatingPetalInst.setColorAt(i, sunsetGoldTreeTints[i % sunsetGoldTreeTints.length]);
     } else {
       floatingPetalInst.setColorAt(i, sakuraTints[i % sakuraTints.length]);
     }
@@ -6344,82 +5886,7 @@ export function createValleyEcosystem(
     mapleTrunkInst.instanceMatrix.needsUpdate = true;
     mapleLeafInst.instanceMatrix.needsUpdate = true;
 
-    // 3i. Update Biome 7 Photorealistic Pinnacled & Tabular Glacial Icebergs along the snowy alpine banks
-    for (let i = 0; i < glacierSpirePlacements.length; i++) {
-      const gs = glacierSpirePlacements[i];
-      const wz = wrapZ(gs.baseZ, minZ);
-      const dist = cameraZ - wz;
-      if (dist < -maxBehind - 12 || dist > maxVisibleAhead + 22) {
-        _dummy.scale.set(0, 0, 0);
-        _dummy.updateMatrix();
-        glacierSpireInst.setMatrixAt(i, _dummy.matrix);
-        continue;
-      }
-      const wx = getPathCenterX(wz) + gs.lateralX;
-      const gy = getValleyHeight(wx, wz);
-      const wy = getWaterSurfaceY(wz);
-      _dummy.position.set(wx, Math.max(wy - 0.18, gy - 0.52), wz);
-      _dummy.rotation.set(0, gs.rotY, 0);
-      _dummy.scale.setScalar(gs.scale);
-      _dummy.updateMatrix();
-      glacierSpireInst.setMatrixAt(i, _dummy.matrix);
-    }
-    glacierSpireInst.instanceMatrix.needsUpdate = true;
 
-    for (let i = 0; i < glacierTabularPlacements.length; i++) {
-      const gt = glacierTabularPlacements[i];
-      const wz = wrapZ(gt.baseZ, minZ);
-      const dist = cameraZ - wz;
-      if (dist < -maxBehind - 12 || dist > maxVisibleAhead + 22) {
-        _dummy.scale.set(0, 0, 0);
-        _dummy.updateMatrix();
-        glacierTabularInst.setMatrixAt(i, _dummy.matrix);
-        continue;
-      }
-      const wx = getPathCenterX(wz) + gt.lateralX;
-      const gy = getValleyHeight(wx, wz);
-      const wy = getWaterSurfaceY(wz);
-      _dummy.position.set(wx, Math.max(wy - 0.14, gy - 0.42), wz);
-      _dummy.rotation.set(0, gt.rotY, 0);
-      _dummy.scale.setScalar(gt.scale);
-      _dummy.updateMatrix();
-      glacierTabularInst.setMatrixAt(i, _dummy.matrix);
-    }
-    glacierTabularInst.instanceMatrix.needsUpdate = true;
-
-    // 3j. Update 52 Biome 7 Floating Glacial Ice Floes gently bobbing along the cold sapphire river
-    for (let i = 0; i < iceFloePlacements.length; i++) {
-      const floe = iceFloePlacements[i];
-      const wz = wrapZ(floe.baseZ, minZ);
-      const dist = cameraZ - wz;
-      if (dist < -maxBehind - 6 || dist > maxVisibleAhead + 10) {
-        _dummy.scale.set(0, 0, 0);
-        _dummy.updateMatrix();
-        iceFloeInst.setMatrixAt(i, _dummy.matrix);
-        continue;
-      }
-      const driftX = Math.sin(elapsed * 0.25 + floe.phase) * 0.35;
-      const wx = getPathCenterX(wz) + floe.lateralX + driftX;
-      const wy = getWaterSurfaceY(wz);
-      const gy = getValleyHeight(wx, wz);
-      if (gy > wy - 0.12) {
-        _dummy.scale.set(0, 0, 0);
-        _dummy.updateMatrix();
-        iceFloeInst.setMatrixAt(i, _dummy.matrix);
-        continue;
-      }
-      const bob = Math.sin(elapsed * 1.4 + floe.phase) * 0.032;
-      _dummy.position.set(wx, wy + 0.02 + bob, wz);
-      _dummy.rotation.set(
-        Math.cos(elapsed * 1.1 + floe.phase) * 0.03,
-        floe.rotY + elapsed * 0.04,
-        Math.sin(elapsed * 0.9 + floe.phase) * 0.03
-      );
-      _dummy.scale.setScalar(floe.scale);
-      _dummy.updateMatrix();
-      iceFloeInst.setMatrixAt(i, _dummy.matrix);
-    }
-    iceFloeInst.instanceMatrix.needsUpdate = true;
 
     riverLanternBaseInst.instanceMatrix.needsUpdate = true;
     riverLanternShadeInst.instanceMatrix.needsUpdate = true;

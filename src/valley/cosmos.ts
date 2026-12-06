@@ -502,62 +502,6 @@ function createPanoramicNebulaMaterial(
 }
 
 /**
- * Station 12 (Meteoros y Cometas): Real Perseid meteor shower panoramic curved sky shader
- * with rapid traveling ionization pulses and scroll-driven radiant expansion.
- */
-function createPanoramicMeteorsPhotoMaterial(
-  map: THREE.Texture
-): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    fog: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uMap: { value: map },
-      uOpacity: { value: 0 },
-      uTime: { value: 0 },
-      uZoom: { value: 1.0 },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D uMap;
-      uniform float uOpacity;
-      uniform float uTime;
-      uniform float uZoom;
-      varying vec2 vUv;
-
-      void main() {
-        if (uOpacity < 0.005) discard;
-        vec2 uv = clamp((vUv - 0.5) / max(0.70, uZoom) + 0.5, 0.005, 0.995);
-        vec3 rgb = texture2D(uMap, uv).rgb;
-        float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
-
-        float diag = dot(uv - vec2(0.86, 0.85), normalize(vec2(-0.78, -0.58)));
-        float wave1 = exp(-pow(fract(diag * 0.95 - uTime * 0.78) - 0.5, 2.0) * 14.0);
-        float wave2 = exp(-pow(fract(diag * 1.45 - uTime * 1.08 + 0.37) - 0.5, 2.0) * 18.0);
-        float streakEnergy = mix(0.64, 0.74 + wave1 * 0.92 + wave2 * 0.72, smoothstep(0.18, 0.72, luma));
-
-        float vFade = smoothstep(0.0, 0.15, vUv.y) * (1.0 - smoothstep(0.86, 1.0, vUv.y));
-        float hFade = smoothstep(0.0, 0.09, vUv.x) * (1.0 - smoothstep(0.91, 1.0, vUv.x));
-        float edgeFade = vFade * hFade;
-
-        vec3 cleanCol = max(vec3(0.0), rgb - vec3(0.022)) * streakEnergy * edgeFade;
-        gl_FragColor = vec4(cleanCol * uOpacity, uOpacity * edgeFade);
-      }
-    `,
-  });
-}
-
-/**
  * Real Great Comet (NEOWISE / Hale-Bopp) astrophotograph shader with energetic solar-wind
  * plasma waves racing rapidly down its sapphire ion tail and golden-ivory dust tail.
  */
@@ -596,27 +540,42 @@ function createRealCometMaterial(
         if (uOpacity < 0.005) discard;
         vec2 uv = vec2(mix(vUv.x, 1.0 - vUv.x, uFlipX), vUv.y);
 
-        vec2 comaPos = vec2(0.17, 0.74);
-        float dComa = length(uv - comaPos);
+        // Exact coma nucleus in the real comet astrophotograph (upper-left at 0.168, 0.732)
+        vec2 comaPos = vec2(0.168, 0.732);
+        vec2 fromComa = uv - comaPos;
+        float dComa = length(fromComa);
 
-        float tailMask = smoothstep(0.05, 0.24, dComa);
-        vec2 windWarp = vec2(
-          sin(dComa * 28.0 - uTime * 4.2) * 0.0036,
-          cos(dComa * 22.0 - uTime * 3.5) * 0.0042
-        ) * tailMask;
+        // Smooth directional fan mask aligned strictly with the real comet's coma + twin ion/dust tails
+        // so stray background stars outside the comet cone never form a floating rectangular patch!
+        vec2 tailAxis = normalize(vec2(0.84, -0.54));
+        float alongTail = dot(fromComa, tailAxis);
+        float perpTail = abs(dot(fromComa, vec2(-tailAxis.y, tailAxis.x)));
+        float coneWidth = 0.088 + max(0.0, alongTail) * 0.36;
+        float comaHaloMask = exp(-dComa * dComa * 48.0);
+        float tailConeMask = smoothstep(-0.08, 0.06, alongTail) *
+          (1.0 - smoothstep(coneWidth * 0.52, coneWidth * 1.18, perpTail)) *
+          (1.0 - smoothstep(0.62, 0.96, dComa));
+        float cometShapeMask = clamp(max(comaHaloMask, tailConeMask), 0.0, 1.0);
 
-        vec3 rgb = texture2D(uMap, clamp(uv + windWarp, 0.01, 0.99)).rgb;
+        // Gentle outer UV border fade so the tails taper seamlessly into space with zero hard box edge
+        float borderFade = smoothstep(0.0, 0.07, vUv.x) * (1.0 - smoothstep(0.92, 1.0, vUv.x)) *
+          smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.92, 1.0, vUv.y));
+
+        vec3 rgb = texture2D(uMap, uv).rgb;
         float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
 
-        float plasmaPulse = 0.82 + 0.34 * sin(dComa * 16.0 - uTime * 3.8) * tailMask;
-        float comaBreath = 1.0 + 0.18 * sin(uTime * 2.2) * exp(-dComa * dComa * 42.0);
+        // Cleanly suppress dark sky noise while preserving delicate cyan ion & golden dust filaments
+        float tailMask = smoothstep(0.05, 0.24, dComa);
+        float plasmaPulse = 0.88 + 0.20 * sin(dComa * 14.0 - uTime * 3.1) * tailMask;
+        float comaBreath = 1.0 + 0.16 * sin(uTime * 2.3) * exp(-dComa * dComa * 55.0);
 
-        float edgeDist = length(vec2((vUv.x - 0.5) * 2.04, (vUv.y - 0.5) * 2.08));
-        float edgeFade = 1.0 - smoothstep(0.46, 0.98, edgeDist);
+        vec3 cleanCol = max(vec3(0.0), rgb - vec3(0.048)) * 1.24;
+        float cometSignal = smoothstep(0.04, 0.38, luma);
+        float mask = cometShapeMask * borderFade * cometSignal;
+        if (mask < 0.004) discard;
 
-        vec3 cleanCol = max(vec3(0.0), rgb - vec3(0.026)) * 1.18;
-        float cometBoost = mix(0.75, 1.18 * plasmaPulse * comaBreath, smoothstep(0.12, 0.65, luma));
-        gl_FragColor = vec4(cleanCol * cometBoost * edgeFade * uOpacity, uOpacity * edgeFade);
+        vec3 finalCol = cleanCol * plasmaPulse * comaBreath * mask * uOpacity;
+        gl_FragColor = vec4(finalCol, clamp(mask * uOpacity, 0.0, 1.0));
       }
     `,
   });
@@ -1051,13 +1010,13 @@ function createLiveMeteorShower(): {
     dirVec.z *= 0.25;
     dirVec.normalize();
 
-    const isBolide = i < 18;
-    const period = isBolide ? 2.4 + rng() * 1.4 : 1.8 + rng() * 1.6;
+    const isBolide = i < 16;
+    const period = isBolide ? 2.6 + rng() * 1.5 : 1.9 + rng() * 1.7;
     const phaseOffset = (i / count) * period + rng() * 0.25;
-    const duration = isBolide ? 1.15 + rng() * 0.28 : 0.85 + rng() * 0.34;
-    const trailLen = isBolide ? 48 + rng() * 28 : 28 + rng() * 22;
-    const width = isBolide ? 1.85 + rng() * 0.55 : 0.92 + rng() * 0.48;
-    const travelDist = isBolide ? 78 + rng() * 30 : 54 + rng() * 28;
+    const duration = isBolide ? 1.10 + rng() * 0.28 : 0.82 + rng() * 0.32;
+    const trailLen = isBolide ? 42 + rng() * 24 : 24 + rng() * 18;
+    const width = isBolide ? 0.98 + rng() * 0.36 : 0.46 + rng() * 0.26;
+    const travelDist = isBolide ? 74 + rng() * 28 : 52 + rng() * 26;
     const tintRoll = rng();
     const colorTint = isBolide ? 2.0 : tintRoll < 0.42 ? 1.0 : 0.0;
 
@@ -1144,20 +1103,21 @@ function createLiveMeteorShower(): {
         float t = clamp(cycle / duration, 0.0, 1.0);
         float isAlive = step(cycle, duration);
 
-        vLife = isAlive * pow(sin(t * 3.14159265), 0.72);
+        vLife = isAlive * pow(sin(t * 3.14159265), 0.78);
         vUv = uv;
 
         vec3 dir = normalize(aDir);
         float headDist = t * travelDist;
-        float curTrail = trailLen * (0.35 + 0.65 * sin(t * 3.14159265));
+        float curTrail = trailLen * (0.32 + 0.68 * sin(t * 3.14159265));
         vec3 headPos = aStart + dir * headDist;
         vec3 tailPos = headPos - dir * curTrail;
 
         vec3 basePos = mix(tailPos, headPos, uv.x);
         vec3 toViewer = normalize(-basePos);
-        vec3 sideVec = normalize(cross(dir, toViewer));
+        vec3 rawCross = cross(dir, toViewer);
+        vec3 sideVec = length(rawCross) > 0.002 ? normalize(rawCross) : vec3(0.0, 1.0, 0.0);
 
-        float taper = mix(0.22, 1.0, pow(uv.x, 0.75));
+        float taper = mix(0.08, 1.0, pow(uv.x, 1.25));
         vec3 finalPos = basePos + sideVec * (uv.y * width * taper * isAlive);
 
         gl_Position = projectionMatrix * modelViewMatrix * vec4(finalPos, 1.0);
@@ -1176,25 +1136,25 @@ function createLiveMeteorShower(): {
         float along = vUv.x;
         float across = abs(vUv.y);
 
-        float coreLine = exp(-across * across * 16.0);
-        float glowSheath = exp(-across * across * 3.4) * 0.48;
-        float tailFade = smoothstep(0.0, 0.94, along) * pow(along, 1.6);
+        float coreLine = exp(-across * across * 24.0);
+        float glowSheath = exp(-across * across * 4.8) * 0.42;
+        float tailFade = smoothstep(0.0, 0.92, along) * pow(along, 2.0) * (1.0 - smoothstep(0.96, 1.0, along) * 0.45);
 
-        float headDist = length(vec2((along - 0.955) * 9.5, across * 1.4));
-        float comaHead = exp(-headDist * headDist * 2.6) * 1.75;
+        float headDist = length(vec2((along - 0.955) * 14.0, across * 1.9));
+        float comaHead = exp(-headDist * headDist * 2.8) * 1.85;
 
         vec3 tailCol = vec3(0.76, 0.86, 1.0);
         if (vTint > 1.5) {
-          tailCol = mix(vec3(1.0, 0.56, 0.24), vec3(1.0, 0.90, 0.64), along);
+          tailCol = mix(vec3(1.0, 0.58, 0.26), vec3(1.0, 0.92, 0.68), along);
         } else if (vTint > 0.5) {
-          tailCol = mix(vec3(0.26, 0.92, 0.82), vec3(0.76, 1.0, 0.98), along);
+          tailCol = mix(vec3(0.28, 0.92, 0.84), vec3(0.78, 1.0, 0.98), along);
         } else {
-          tailCol = mix(vec3(0.58, 0.76, 0.98), vec3(1.0, 0.97, 0.90), along);
+          tailCol = mix(vec3(0.60, 0.78, 1.0), vec3(1.0, 0.97, 0.92), along);
         }
 
-        vec3 headCol = vec3(1.0, 0.99, 0.95);
+        vec3 headCol = vec3(1.0, 0.99, 0.96);
         float intensity = (coreLine + glowSheath) * tailFade + comaHead;
-        vec3 col = mix(tailCol, headCol, clamp(coreLine * along * 0.72 + comaHead * 0.65, 0.0, 1.0));
+        vec3 col = mix(tailCol, headCol, clamp(coreLine * along * 0.78 + comaHead * 0.72, 0.0, 1.0));
 
         gl_FragColor = vec4(col * intensity * vis, clamp(intensity * vis, 0.0, 1.0));
       }
@@ -1263,11 +1223,6 @@ export function createCosmicVault(
     COSMOS_PHOTO_URLS.nebulaPillars,
     maxAnisotropy
   );
-  const meteorsPhotoTex = loadPhotoTexture(
-    loader,
-    COSMOS_PHOTO_URLS.meteors,
-    maxAnisotropy
-  );
   const cometTex = loadPhotoTexture(
     loader,
     COSMOS_PHOTO_URLS.comet,
@@ -1294,7 +1249,6 @@ export function createCosmicVault(
     starsPhotoTex,
     nebulaCarinaTex,
     nebulaPillarsTex,
-    meteorsPhotoTex,
     cometTex,
     galaxyAndromedaTex,
     galaxiesDeepFieldTex
@@ -1530,50 +1484,43 @@ export function createCosmicVault(
   matsToDispose.push(nebulaPillarsMat, nebulaCarinaMat, nebulaForegroundMat);
 
   // =========================================================================
-  // STATION 12: METEOROS Y COMETAS — Expanding Perseid Sky + 2 Sweeping Comets + 84 Live Meteors
+  // STATION 12: METEOROS Y COMETAS — 3 Clean Photorealistic Comets + 84 Crisp Live 3D Shooting Stars
+  // (No static spindle-flash backdrop — pure crisp night sky & Milky Way!)
   // =========================================================================
   const meteorsGroup = new THREE.Group();
   group.add(meteorsGroup);
 
-  const meteorsPanoGeo = createPanoramicSkyArcGeometry(
-    204,
-    -56,
-    56,
-    3,
-    46,
-    44,
-    16
-  );
-  const meteorsPanoMat = createPanoramicMeteorsPhotoMaterial(meteorsPhotoTex);
-  const meteorsPanoMesh = new THREE.Mesh(meteorsPanoGeo, meteorsPanoMat);
-  meteorsPanoMesh.renderOrder = -8;
-  meteorsGroup.add(meteorsPanoMesh);
-
   const cometHeroMat = createRealCometMaterial(cometTex, false);
-  const cometHeroGeo = new THREE.PlaneGeometry(142, 80);
+  const cometHeroGeo = new THREE.PlaneGeometry(132, 74.2);
   const cometHeroMesh = new THREE.Mesh(cometHeroGeo, cometHeroMat);
   cometHeroMesh.renderOrder = -6;
   meteorsGroup.add(cometHeroMesh);
 
   const cometRightMat = createRealCometMaterial(cometTex, true);
-  const cometRightGeo = new THREE.PlaneGeometry(98, 55.2);
+  const cometRightGeo = new THREE.PlaneGeometry(92, 51.8);
   const cometRightMesh = new THREE.Mesh(cometRightGeo, cometRightMat);
   cometRightMesh.renderOrder = -6;
   meteorsGroup.add(cometRightMesh);
+
+  const cometHighMat = createRealCometMaterial(cometTex, false);
+  const cometHighGeo = new THREE.PlaneGeometry(66, 37.2);
+  const cometHighMesh = new THREE.Mesh(cometHighGeo, cometHighMat);
+  cometHighMesh.renderOrder = -7;
+  meteorsGroup.add(cometHighMesh);
 
   const liveMeteorShower = createLiveMeteorShower();
   meteorsGroup.add(liveMeteorShower.mesh);
 
   geosToDispose.push(
-    meteorsPanoGeo,
     cometHeroGeo,
     cometRightGeo,
+    cometHighGeo,
     liveMeteorShower.mesh.geometry
   );
   matsToDispose.push(
-    meteorsPanoMat,
     cometHeroMat,
     cometRightMat,
+    cometHighMat,
     liveMeteorShower.material
   );
 
@@ -1831,19 +1778,19 @@ export function createCosmicVault(
           saturnScale
         );
 
-        // 5. Active Great Comet gliding continuously diagonally across the upper sky (smooth wrap!)
-        const cometCycle = ((elapsed * 0.045 + planetsT * 0.45) % 1 + 1) % 1;
-        const cometAz = -24 + cometCycle * 48;
-        const cometEl = 38.5 - cometCycle * 10.5;
+        // 5. Active Great Comet gliding accurately HEAD-FIRST (upper-left) across the planetary sky!
+        const cometCycle = ((elapsed * 0.042 + planetsT * 0.35) % 1 + 1) % 1;
+        const cometAz = 24 - cometCycle * 48;
+        const cometEl = 27.5 + cometCycle * 13.5;
         const cometFade = Math.sin(cometCycle * Math.PI);
-        planetCometMat.uniforms.uOpacity.value = planetsW * 0.82 * cometFade;
+        planetCometMat.uniforms.uOpacity.value = planetsW * 0.88 * cometFade;
         placeOnSkyDome(
           planetCometMesh,
           cometAz,
           cometEl,
           194,
-          -0.18,
-          0.78 + planetsT * 0.48
+          0.0,
+          0.84 + planetsT * 0.42
         );
       }
 
@@ -1912,38 +1859,50 @@ export function createCosmicVault(
       }
 
       // =====================================================================
-      // STATION 12: METEOROS Y COMETAS — Expanding Radiant + Sweeping Approaching Comets!
+      // STATION 12: METEOROS Y COMETAS — 3 Clean Photorealistic Comets + Live 3D Shooting Stars
       // =====================================================================
       meteorsGroup.visible = meteorsW > 0.004;
       if (meteorsGroup.visible) {
-        meteorsPanoMat.uniforms.uOpacity.value = meteorsW * 0.84;
-        meteorsPanoMat.uniforms.uTime.value = elapsed;
-        meteorsPanoMat.uniforms.uZoom.value = 0.92 + meteorsT * 0.34;
-
-        // Hero Great Comet visibly sweeps diagonally & looms much closer as you scroll!
-        const comet1Scale = 0.74 + meteorsT * 0.74;
-        cometHeroMat.uniforms.uOpacity.value = meteorsW * 0.96;
+        // Hero Great Comet gliding HEAD-FIRST (toward upper-left) cleanly inside the sky frame
+        const comet1Drift = ((elapsed * 0.024) % 1 + 1) % 1;
+        const comet1Scale = 0.62 + meteorsT * 0.24;
+        cometHeroMat.uniforms.uOpacity.value = meteorsW * 0.96 * (0.68 + 0.32 * Math.sin(comet1Drift * Math.PI));
         cometHeroMat.uniforms.uTime.value = elapsed;
         placeOnSkyDome(
           cometHeroMesh,
-          -24 + meteorsT * 14.0 + Math.sin(elapsed * 0.34) * 3.8,
-          31.5 - meteorsT * 5.2 + Math.cos(elapsed * 0.28) * 1.6,
-          188,
-          -0.12 + Math.sin(elapsed * 0.24) * 0.05,
+          -12 - meteorsT * 6.5 - comet1Drift * 6.0,
+          17.5 + meteorsT * 3.0 + comet1Drift * 3.2,
+          192,
+          0.02,
           comet1Scale
         );
 
-        // Second Comet sweeping oppositely across upper-right sky
-        const comet2Scale = 0.72 + meteorsT * 0.64;
-        cometRightMat.uniforms.uOpacity.value = meteorsW * 0.84;
+        // Second Great Comet gliding HEAD-FIRST (toward upper-right, flipX=true) inside the right sky frame
+        const comet2Drift = ((elapsed * 0.022 + 0.45) % 1 + 1) % 1;
+        const comet2Scale = 0.56 + meteorsT * 0.22;
+        cometRightMat.uniforms.uOpacity.value = meteorsW * 0.90 * (0.68 + 0.32 * Math.sin(comet2Drift * Math.PI));
         cometRightMat.uniforms.uTime.value = elapsed + 4.2;
         placeOnSkyDome(
           cometRightMesh,
-          31 - meteorsT * 8.5 + Math.cos(elapsed * 0.30) * 3.2,
-          26.5 + meteorsT * 4.8 + Math.sin(elapsed * 0.26) * 1.5,
-          194,
-          0.18 + Math.cos(elapsed * 0.22) * 0.05,
+          15 + meteorsT * 6.0 + comet2Drift * 5.5,
+          16.5 + meteorsT * 2.8 + comet2Drift * 3.0,
+          196,
+          -0.02,
           comet2Scale
+        );
+
+        // Third Distant High-Altitude Comet gliding gracefully across the upper sky vault
+        const comet3Drift = ((elapsed * 0.018 + 0.72) % 1 + 1) % 1;
+        const comet3Scale = 0.52 + meteorsT * 0.18;
+        cometHighMat.uniforms.uOpacity.value = meteorsW * 0.76 * (0.60 + 0.40 * Math.sin(comet3Drift * Math.PI));
+        cometHighMat.uniforms.uTime.value = elapsed + 8.5;
+        placeOnSkyDome(
+          cometHighMesh,
+          3 - meteorsT * 5.0 - comet3Drift * 5.2,
+          31.5 + meteorsT * 2.2 + comet3Drift * 2.4,
+          202,
+          -0.06,
+          comet3Scale
         );
 
         liveMeteorShower.material.uniforms.uTime.value = elapsed;

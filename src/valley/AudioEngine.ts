@@ -42,12 +42,29 @@ function createCanyonReverbImpulse(
  * warm harmonic string pad, flowing river shimmer, bamboo wind, roaring waterfall swells,
  * and distant bronze Chinese temple bells).
  */
+// 1-sample silent WAV data URI used synchronously inside touch/click gestures to switch
+// iOS Safari from the muted 'ambient' category to 'playback' (bypassing the hardware silent switch).
+const SILENT_PLAYBACK_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function setNavigatorAudioSessionPlayback(): void {
+  try {
+    const nav = navigator as unknown as {
+      audioSession?: { type?: string };
+    };
+    if (nav.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // Ignore browsers without Navigator.audioSession
+  }
+}
+
 export class ValleyAudioStore {
   isInitialized = false;
   isMuted = true;
   private isMuffled = false;
 
-  private listener: THREE.AudioListener | null = null;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private lowpass: BiquadFilterNode | null = null;
@@ -59,6 +76,7 @@ export class ValleyAudioStore {
   private waterfallFilter: BiquadFilterNode | null = null;
   private bambooGain: GainNode | null = null;
   private streamGain: GainNode | null = null;
+  private snowGlideGain: GainNode | null = null;
 
   private startedSynthesis = false;
   private schedulerTimer: number | null = null;
@@ -66,15 +84,93 @@ export class ValleyAudioStore {
   private nextStepTime = 0;
   private lastBellTime = -10;
   private stopNodes: Array<() => void> = [];
+  private silentAudioEl: HTMLAudioElement | null = null;
+  private onRunningChange: ((running: boolean) => void) | null = null;
+  private visibilityListenerBound = false;
 
-  attachListener(listener: THREE.AudioListener): void {
-    this.listener = listener;
+  attachListener(_listener: THREE.AudioListener): void {
+    // Dedicated AudioContext connects directly to ctx.destination for guaranteed desktop & mobile playback.
   }
 
   initAudio(): void {
     if (this.isInitialized) return;
     this.isInitialized = true;
   }
+
+  setRunningChangeListener(cb: ((running: boolean) => void) | null): void {
+    this.onRunningChange = cb;
+  }
+
+  isAudioRunning(): boolean {
+    return !this.isMuted && !!this.ctx && this.ctx.state === 'running';
+  }
+
+  private notifyRunningState(): void {
+    if (this.onRunningChange) {
+      this.onRunningChange(this.isAudioRunning());
+    }
+  }
+
+  private startSilentMediaChannel(): void {
+    setNavigatorAudioSessionPlayback();
+    try {
+      if (!this.silentAudioEl) {
+        const audio = new Audio(SILENT_PLAYBACK_WAV);
+        audio.setAttribute('playsinline', '');
+        audio.setAttribute('webkit-playsinline', '');
+        audio.loop = true;
+        audio.preload = 'auto';
+        audio.muted = false;
+        audio.volume = 0.01;
+        this.silentAudioEl = audio;
+      }
+      if (this.silentAudioEl.paused) {
+        const p = this.silentAudioEl.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            // Silently ignore if gesture was not trusted yet
+          });
+        }
+      }
+    } catch {
+      // Ignore environments without HTMLAudioElement
+    }
+  }
+
+  private stopSilentMediaChannel(): void {
+    try {
+      if (this.silentAudioEl && !this.silentAudioEl.paused) {
+        this.silentAudioEl.pause();
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  private triggerWebKitSilentBufferUnlock(ctx: AudioContext): void {
+    try {
+      const unlockBuf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = unlockBuf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore
+    }
+  }
+
+  private onVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible' && !this.isMuted && this.ctx) {
+      if (this.ctx.state !== 'running') {
+        void this.ctx.resume().then(() => {
+          if (!this.isMuted) {
+            this.applyMasterGainTarget();
+            this.notifyRunningState();
+          }
+        });
+      }
+    }
+  };
 
   private ensureAudioGraph(): boolean {
     if (this.startedSynthesis && this.ctx) return true;
@@ -85,49 +181,75 @@ export class ValleyAudioStore {
         .webkitAudioContext;
     if (!AudioCtx) return false;
 
-    const ctx = this.listener ? this.listener.context : new AudioCtx();
+    setNavigatorAudioSessionPlayback();
+
+    let ctx: AudioContext;
+    try {
+      ctx = new AudioCtx({ latencyHint: 'interactive' });
+    } catch {
+      ctx = new AudioCtx();
+    }
     this.ctx = ctx;
 
-    // Master lowpass (softly darkens when muffled) -> gentle studio compressor -> masterGain
+    const handleCtxStateChange = () => {
+      if (!this.ctx) return;
+      if (this.ctx.state === 'running' && !this.isMuted) {
+        this.applyMasterGainTarget();
+      }
+      this.notifyRunningState();
+    };
+    ctx.addEventListener('statechange', handleCtxStateChange);
+    this.stopNodes.push(() => {
+      ctx.removeEventListener('statechange', handleCtxStateChange);
+    });
+
+    if (!this.visibilityListenerBound && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+      this.visibilityListenerBound = true;
+    }
+
+    // Master lowpass (softly darkens when muffled) -> gentle studio compressor -> masterGain -> speakers
     const lowpass = ctx.createBiquadFilter();
     lowpass.type = 'lowpass';
     lowpass.frequency.setValueAtTime(
-      this.isMuffled ? 420 : 8800,
+      this.isMuffled ? 420 : 9600,
       ctx.currentTime
     );
     lowpass.Q.setValueAtTime(0.7, ctx.currentTime);
 
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-14, ctx.currentTime);
-    compressor.knee.setValueAtTime(18, ctx.currentTime);
-    compressor.ratio.setValueAtTime(3.6, ctx.currentTime);
-    compressor.attack.setValueAtTime(0.014, ctx.currentTime);
-    compressor.release.setValueAtTime(0.24, ctx.currentTime);
+    compressor.threshold.setValueAtTime(-11, ctx.currentTime);
+    compressor.knee.setValueAtTime(16, ctx.currentTime);
+    compressor.ratio.setValueAtTime(3.8, ctx.currentTime);
+    compressor.attack.setValueAtTime(0.012, ctx.currentTime);
+    compressor.release.setValueAtTime(0.22, ctx.currentTime);
 
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
 
     lowpass.connect(compressor);
     compressor.connect(masterGain);
-    if (this.listener) {
-      masterGain.connect(this.listener.getInput());
-    } else {
-      masterGain.connect(ctx.destination);
-    }
+    masterGain.connect(ctx.destination);
 
     this.lowpass = lowpass;
     this.masterGain = masterGain;
 
     // Dedicated music dry bus + lush stereo canyon convolution reverb bus
     const musicBus = ctx.createGain();
-    musicBus.gain.setValueAtTime(0.86, ctx.currentTime);
+    musicBus.gain.setValueAtTime(1.0, ctx.currentTime);
     musicBus.connect(lowpass);
     this.musicBus = musicBus;
 
+    const isTouchMobile =
+      typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
     const convolver = ctx.createConvolver();
-    convolver.buffer = createCanyonReverbImpulse(ctx, 2.6, 2.8);
+    convolver.buffer = createCanyonReverbImpulse(
+      ctx,
+      isTouchMobile ? 1.7 : 2.5,
+      2.7
+    );
     const reverbWet = ctx.createGain();
-    reverbWet.gain.setValueAtTime(0.42, ctx.currentTime);
+    reverbWet.gain.setValueAtTime(0.46, ctx.currentTime);
     convolver.connect(reverbWet);
     reverbWet.connect(lowpass);
 
@@ -226,6 +348,25 @@ export class ValleyAudioStore {
     fallGain.connect(lowpass);
     fallSrc.start();
 
+    // 3b. Silky alpine powder snow-glide & crisp mountain air for the wooden sled in Station 07!
+    const snowSrc = ctx.createBufferSource();
+    snowSrc.buffer = noiseBuffer;
+    snowSrc.loop = true;
+
+    const snowFilter = ctx.createBiquadFilter();
+    snowFilter.type = 'bandpass';
+    snowFilter.frequency.setValueAtTime(2150, ctx.currentTime);
+    snowFilter.Q.setValueAtTime(1.1, ctx.currentTime);
+
+    const snowGlideGain = ctx.createGain();
+    snowGlideGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    this.snowGlideGain = snowGlideGain;
+
+    snowSrc.connect(snowFilter);
+    snowFilter.connect(snowGlideGain);
+    snowGlideGain.connect(lowpass);
+    snowSrc.start();
+
     this.stopNodes.push(() => {
       try {
         windSrc.stop();
@@ -233,6 +374,7 @@ export class ValleyAudioStore {
         streamSrc.stop();
         streamLfo.stop();
         fallSrc.stop();
+        snowSrc.stop();
       } catch {
         // ignore already stopped
       }
@@ -344,7 +486,7 @@ export class ValleyAudioStore {
     filter.Q.setValueAtTime(0.65, start);
 
     const env = ctx.createGain();
-    const peakAmp = vel * 0.135;
+    const peakAmp = vel * 0.27;
     env.gain.setValueAtTime(0.0001, start);
     env.gain.linearRampToValueAtTime(peakAmp, start + 0.018);
     env.gain.exponentialRampToValueAtTime(peakAmp * 0.38, start + dur * 0.45);
@@ -400,7 +542,7 @@ export class ValleyAudioStore {
     filter.frequency.exponentialRampToValueAtTime(Math.max(480, freq * 1.45), start + dur * 0.85);
 
     const env = ctx.createGain();
-    const amp = vel * 0.11;
+    const amp = vel * 0.22;
     env.gain.setValueAtTime(0.0001, start);
     env.gain.linearRampToValueAtTime(amp, start + 0.007);
     env.gain.exponentialRampToValueAtTime(amp * 0.25, start + 0.42);
@@ -458,7 +600,7 @@ export class ValleyAudioStore {
     vibGain.connect(harmonic.frequency);
 
     const env = ctx.createGain();
-    const amp = vel * 0.095;
+    const amp = vel * 0.19;
     const attack = Math.min(0.18, dur * 0.28);
     const release = 0.26;
     env.gain.setValueAtTime(0.0001, start);
@@ -528,7 +670,7 @@ export class ValleyAudioStore {
     filter.Q.setValueAtTime(0.55, start);
 
     const env = ctx.createGain();
-    const amp = vel * 0.042;
+    const amp = vel * 0.088;
     env.gain.setValueAtTime(0.0001, start);
     env.gain.linearRampToValueAtTime(amp, start + dur * 0.38);
     env.gain.linearRampToValueAtTime(amp * 0.85, start + dur * 0.78);
@@ -582,29 +724,37 @@ export class ValleyAudioStore {
   updateEnvironment(
     waterfallFactor: number,
     templeProximity: number,
-    rainIntensity: number
+    rainIntensity: number,
+    glacierFactor = 0
   ): void {
     if (!this.ctx || !this.startedSynthesis || this.isMuted || this.ctx.state !== 'running') {
       return;
     }
     const now = this.ctx.currentTime;
     if (this.waterfallGain && this.waterfallFilter) {
-      const targetFallGain = 0.010 + waterfallFactor * 0.135;
+      const targetFallGain = 0.010 + waterfallFactor * 0.145;
       const targetFallFreq = 220 + waterfallFactor * 720;
       this.waterfallGain.gain.setTargetAtTime(targetFallGain, now, 0.28);
       this.waterfallFilter.frequency.setTargetAtTime(targetFallFreq, now, 0.28);
     }
     if (this.bambooGain) {
-      const targetWind = 0.042 + rainIntensity * 0.046 + templeProximity * 0.018;
+      const targetWind =
+        0.055 + rainIntensity * 0.052 + templeProximity * 0.022 + glacierFactor * 0.042;
       this.bambooGain.gain.setTargetAtTime(targetWind, now, 0.35);
     }
     if (this.streamGain) {
-      const targetStream = 0.024 + rainIntensity * 0.028 + waterfallFactor * 0.016;
-      this.streamGain.gain.setTargetAtTime(targetStream, now, 0.35);
+      const targetStream =
+        (0.036 + rainIntensity * 0.032 + waterfallFactor * 0.018) *
+        (1 - glacierFactor * 0.85);
+      this.streamGain.gain.setTargetAtTime(Math.max(0.0001, targetStream), now, 0.35);
+    }
+    if (this.snowGlideGain) {
+      const targetSnowGlide = 0.0001 + glacierFactor * 0.046;
+      this.snowGlideGain.gain.setTargetAtTime(targetSnowGlide, now, 0.35);
     }
     if (this.musicBus) {
       // Gently breathe the song down just ~8% during waterfall plunges so the melody always stays present
-      const targetMusic = 0.88 - waterfallFactor * 0.08;
+      const targetMusic = 1.0 - waterfallFactor * 0.08;
       this.musicBus.gain.setTargetAtTime(targetMusic, now, 0.45);
     }
     if (templeProximity > 0.55 && now - this.lastBellTime > 14.0) {
@@ -613,35 +763,96 @@ export class ValleyAudioStore {
     }
   }
 
-  toggleMute(): boolean {
-    if (!this.isInitialized) return this.isMuted;
-
-    this.isMuted = !this.isMuted;
-    const ready = this.ensureAudioGraph();
-    if (!ready || !this.ctx || !this.masterGain) {
-      return this.isMuted;
-    }
-
-    if (!this.isMuted && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
-
+  private applyMasterGainTarget(): void {
+    if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setValueAtTime(
-      Math.max(0.0001, this.masterGain.gain.value),
-      now
-    );
-
+    const currentVal = Math.max(0.0001, this.masterGain.gain.value);
+    this.masterGain.gain.setValueAtTime(currentVal, now);
     if (this.isMuted) {
-      this.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+      this.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
     } else {
-      // Start cleanly right on the next beat with zero latency when unmuted
-      this.nextStepTime = now + 0.06;
-      this.masterGain.gain.exponentialRampToValueAtTime(0.72, now + 0.85);
+      this.nextStepTime = now + 0.04;
+      this.masterGain.gain.exponentialRampToValueAtTime(0.92, now + 0.65);
+    }
+  }
+
+  /**
+   * Synchronous mobile-safe Web Audio unlocker for iOS Safari & Android Chrome:
+   * Must be called directly inside a trusted user gesture (touchend / click / pointerup / keydown).
+   * Engages the media playback session (bypassing iOS silent switch), triggers the WebKit
+   * 1-sample unlock buffer, and resumes AudioContext without dropping user-activation.
+   */
+  unlockSync(): boolean {
+    this.isInitialized = true;
+    this.startSilentMediaChannel();
+
+    const ready = this.ensureAudioGraph();
+    if (!ready || !this.ctx || !this.masterGain) {
+      return false;
     }
 
-    return this.isMuted;
+    this.isMuted = false;
+    this.triggerWebKitSilentBufferUnlock(this.ctx);
+
+    if (this.ctx.state !== 'running') {
+      try {
+        const resumePromise = this.ctx.resume();
+        if (resumePromise && typeof resumePromise.then === 'function') {
+          resumePromise
+            .then(() => {
+              if (!this.isMuted && this.ctx && this.ctx.state === 'running') {
+                this.applyMasterGainTarget();
+                this.notifyRunningState();
+              }
+            })
+            .catch(() => {
+              // Wait for next trusted click/touchend gesture
+            });
+        }
+      } catch {
+        // Ignore synchronous resume error
+      }
+    }
+
+    if (this.ctx.state === 'running') {
+      this.applyMasterGainTarget();
+      this.notifyRunningState();
+      return true;
+    }
+    return false;
+  }
+
+  async unlockAndUnmute(): Promise<boolean> {
+    if (this.unlockSync()) return true;
+    if (!this.ctx) return false;
+    try {
+      await this.ctx.resume();
+    } catch {
+      return false;
+    }
+    if (this.ctx.state === 'running' && !this.isMuted) {
+      this.applyMasterGainTarget();
+      this.notifyRunningState();
+      return true;
+    }
+    return false;
+  }
+
+  toggleMute(): boolean {
+    this.isInitialized = true;
+    if (this.isMuted) {
+      this.unlockSync();
+      return false;
+    }
+
+    this.isMuted = true;
+    this.stopSilentMediaChannel();
+    if (this.ctx && this.masterGain) {
+      this.applyMasterGainTarget();
+    }
+    this.notifyRunningState();
+    return true;
   }
 
   setMuffled(muffled: boolean): void {
@@ -649,7 +860,7 @@ export class ValleyAudioStore {
     if (!this.ctx || !this.lowpass) return;
 
     const now = this.ctx.currentTime;
-    const targetFreq = muffled ? 420 : 8800;
+    const targetFreq = muffled ? 420 : 9600;
     this.lowpass.frequency.cancelScheduledValues(now);
     this.lowpass.frequency.setValueAtTime(
       Math.max(120, this.lowpass.frequency.value),
@@ -666,11 +877,19 @@ export class ValleyAudioStore {
       clearTimeout(this.schedulerTimer);
       this.schedulerTimer = null;
     }
+    if (this.visibilityListenerBound && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      this.visibilityListenerBound = false;
+    }
+    this.stopSilentMediaChannel();
+    this.silentAudioEl = null;
+    this.onRunningChange = null;
     this.stopNodes.forEach((fn) => fn());
     this.stopNodes = [];
     this.startedSynthesis = false;
-    if (this.ctx && !this.listener) {
+    if (this.ctx) {
       void this.ctx.close();
+      this.ctx = null;
     }
   }
 }

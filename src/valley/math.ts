@@ -63,8 +63,8 @@ export function getCascadeElevation(z: number): number {
   const drop1 = smoothstep01(0.083, 0.108, u);
   const drop2 = smoothstep01(0.188, 0.219, u);
   const climb1 = smoothstep01(0.346, 0.438, u);
-  const climb2 = smoothstep01(0.438, 0.527, u);
-  const climb3 = smoothstep01(0.527, 0.612, u);
+  const climb2 = smoothstep01(0.438, 0.515, u);
+  const climb3 = smoothstep01(0.515, 0.552, u);
   return (
     192.0 -
     76.0 * drop1 -
@@ -107,18 +107,15 @@ export function getWaterSurfaceY(z: number): number {
 
 /**
  * Periodic basin weight [0, 1]: full navigable river across all 13 stations,
- * widening into mirror lakes in the Sanctuary and the Cosmic Observatory stations.
+ * widening into mirror lakes in the Sanctuary, Sunset Lagoon, and the Cosmic Observatory stations.
  */
-export function getLakeBasinFactor(z: number): number {
-  const u = getLoopU(z);
-  const narrowHighland =
-    smoothstep01(0.532, 0.558, u) * (1 - smoothstep01(0.588, 0.612, u));
-  return 1.0 - narrowHighland * 0.26;
+export function getLakeBasinFactor(_z: number): number {
+  return 1.0;
 }
 
 /**
  * Exact multi-octave terrain relief, monumental sheer two-tier waterfall cliffs (192u depth),
- * vast mirror sanctuary lake, alpine glacial slopes, and wide open 5-station Cosmic Summit caldera mirrored bit-for-bit in GLSL.
+ * vast mirror sanctuary lake, alpine glacial slopes, and wide open Sunset & 5-station Cosmic Summit caldera mirrored bit-for-bit in GLSL.
  */
 export function getValleyHeight(x: number, z: number): number {
   const centerX = getPathCenterX(z);
@@ -127,13 +124,13 @@ export function getValleyHeight(x: number, z: number): number {
   const u = getLoopU(z);
 
   const cascadeElev = getCascadeElevation(z);
-  // Towering basalt canyon walls inside the waterfall gorge; wide low horizon in the Sanctuary & extended Cosmic Observatory!
+  // Towering basalt canyon walls inside the waterfall gorge; wide low horizon in the Sanctuary, Sunset Lagoon (Station 08) & extended Cosmic Observatory!
   const gorgeWallBoost =
     smoothstep01(0.082, 0.108, u) * (1 - smoothstep01(0.242, 0.300, u));
   const lakeOpenness =
     smoothstep01(0.224, 0.268, u) * (1 - smoothstep01(0.340, 0.382, u));
   const cosmosOpenness =
-    smoothstep01(0.592, 0.625, u) * (1 - smoothstep01(0.976, 0.996, u));
+    smoothstep01(0.532, 0.562, u) * (1 - smoothstep01(0.976, 0.996, u));
 
   const bowlCoeff =
     0.023 +
@@ -147,7 +144,7 @@ export function getValleyHeight(x: number, z: number): number {
     cosmosOpenness * 21.0;
   const valleyBowl = Math.min(maxWallHeight, dx * dx * bowlCoeff);
 
-  // Multi-octave organic hillside relief (softened near the mirror summit rim so the universe horizon stays clean)
+  // Multi-octave organic hillside relief (softened near the mirror summit rim so the sunset & universe horizon stay clean)
   const reliefDamp = 1.0 - cosmosOpenness * 0.52;
   const slopeWeight = 0.24 + 0.76 * Math.min(1.0, absDx / 12.0);
   const macroHills =
@@ -163,7 +160,7 @@ export function getValleyHeight(x: number, z: number): number {
 
   const hillWave = ((macroHills + microRelief) * slopeWeight + ridgeCrest) * reliefDamp;
 
-  // Focused dramatic waterfall chutes vs wide cypress gorge, sanctuary lake, and cosmic mirror sea
+  // Focused dramatic waterfall chutes vs wide cypress gorge, sanctuary lake, sunset lagoon, and cosmic mirror sea
   const wf1 =
     smoothstep01(0.080, 0.088, u) * (1 - smoothstep01(0.104, 0.114, u));
   const wf2 =
@@ -174,7 +171,7 @@ export function getValleyHeight(x: number, z: number): number {
   const isSanctuaryLake =
     smoothstep01(0.218, 0.248, u) * (1 - smoothstep01(0.340, 0.372, u));
   const isCosmicLake =
-    smoothstep01(0.590, 0.620, u) * (1 - smoothstep01(0.978, 0.998, u));
+    smoothstep01(0.532, 0.562, u) * (1 - smoothstep01(0.978, 0.998, u));
   const troughWidthSq =
     40.0 -
     isWaterfallZone * 6.0 +
@@ -274,7 +271,7 @@ export function sampleCameraPath(progress: number): CameraSample {
     1.85 +
     vistaGaze * 2.9 +
     cosmosGaze * 4.65 +
-    Math.min(4.8, climbLiftY * 0.42) -
+    Math.min(2.4, climbLiftY * 0.20) -
     brinkPeek * 1.3;
   const minOrderedLookY = camY - lookDist * (0.46 + waterfallFactor * 0.64);
   const lookY = Math.max(minOrderedLookY, rawLookY);
@@ -318,8 +315,10 @@ export function sampleBoatPose(progress: number, elapsed: number): BoatPose {
   const camPlunge = getWaterfallZoneFactor(camZ);
   const cosmosLead =
     smoothstep01(0.594, 0.622, camU) * (1 - smoothstep01(0.976, 0.996, camU));
-  // Draw closer during waterfall descent, and glide gracefully slightly ahead during cosmic stations so the full rowboat & lake shine in the lower frame
-  const leadDist = 11.2 - camPlunge * 4.4 + cosmosLead * 2.1;
+  const glacierLead =
+    smoothstep01(0.428, 0.456, camU) * (1 - smoothstep01(0.514, 0.542, camU));
+  // Draw closer during waterfall descent, and glide gracefully ahead during snowy climb & cosmic stations so the sled/boat is always well-framed
+  const leadDist = 11.2 - camPlunge * 4.4 + cosmosLead * 2.1 + glacierLead * 2.5;
   const z = -(progress + leadDist);
   const zBack = z + 2.4;
   const zAhead = z - 2.4;
@@ -681,10 +680,10 @@ export function getAtmospherePhase(z: number): AtmospherePhase {
   fogG = fogG * (1 - glacierFactor) + 0.056 * glacierFactor;
   fogB = fogB * (1 - glacierFactor) + 0.092 * glacierFactor;
 
-  // Warm golden-rose dawn highlands mist
-  fogR = fogR * (1 - dawnFactor) + 0.165 * dawnFactor;
-  fogG = fogG * (1 - dawnFactor) + 0.102 * dawnFactor;
-  fogB = fogB * (1 - dawnFactor) + 0.095 * dawnFactor;
+  // Warm golden-crimson sunset horizon mist
+  fogR = fogR * (1 - dawnFactor) + 0.245 * dawnFactor;
+  fogG = fogG * (1 - dawnFactor) + 0.098 * dawnFactor;
+  fogB = fogB * (1 - dawnFactor) + 0.068 * dawnFactor;
 
   // Ultra-clear deep-space obsidian cosmic horizon (subtle station tint: warm plum in Nebulae, midnight indigo in Meteors)
   const cosR = 0.005 + cosmosNebulae * 0.008;
@@ -694,7 +693,7 @@ export function getAtmospherePhase(z: number): AtmospherePhase {
   fogG = fogG * (1 - cosmosFactor) + cosG * cosmosFactor;
   fogB = fogB * (1 - cosmosFactor) + cosB * cosmosFactor;
 
-  const starVisibility = Math.min(1.0, Math.max(0.18, 1 - dawnFactor * 0.78 + cosmosFactor * 0.45));
+  const starVisibility = Math.min(1.0, Math.max(0.02, 1 - dawnFactor * 0.96 + cosmosFactor * 0.45));
 
   return {
     duskFactor,
