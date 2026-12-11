@@ -1101,7 +1101,7 @@ export function createValleyWildlife(
     { u: 0.152, rx: 12.5, rz: 15.0, alt: 11.8, speed: 0.28, phase: 3.7, scale: 1.3 },
     { u: 0.262, rx: 15.0, rz: 18.0, alt: 10.6, speed: 0.26, phase: 1.3, scale: 1.35 },
     { u: 0.392, rx: 14.0, rz: 16.0, alt: 12.4, speed: 0.29, phase: 4.9, scale: 1.25 },
-    { u: 0.562, rx: 11.0, rz: 14.0, alt: 11.2, speed: 0.32, phase: 5.5, scale: 1.2 },
+    { u: 0.598, rx: 11.0, rz: 14.0, alt: 11.2, speed: 0.32, phase: 5.5, scale: 1.2 },
   ];
 
   const owls: AnimatedOwl[] = owlSpecs.map((spec) => {
@@ -1297,7 +1297,7 @@ export function createValleyWildlife(
   const flockBirds: FlockBird[] = [];
   for (const flockSpec of [
     { u: 0.305, alt: 24.0, latX: -6.0, phase: 0.0 },
-    { u: 0.562, alt: 22.0, latX: 5.0, phase: 2.4 },
+    { u: 0.598, alt: 22.0, latX: 5.0, phase: 2.4 },
   ]) {
     for (let b = 0; b < 7; b++) {
       const rank = Math.ceil(b / 2);

@@ -32,6 +32,7 @@ export interface SongNoteEvent {
 export interface BiomeAudioFactors {
   autumnFactor: number;
   glacierFactor: number;
+  auroraFactor?: number;
   sunsetFactor: number;
   cosmosFactor: number;
   cosmosStars: number;
@@ -59,18 +60,20 @@ function clamp01(v: number): number {
 }
 
 /**
- * Pure biome-to-orchestration mixer that smoothly evolves instruments across the 13 stations
+ * Pure biome-to-orchestration mixer that smoothly evolves instruments across the 14 stations
  * + Sakura Sunrise Rebirth bridge:
  * - Stations 01..05 (Oriental Headwaters / Gorge / Sanctuary): Felt Piano + Guzheng + Bamboo Flute
  * - Station 06 (Autumn Momiji): Lyrical Bamboo Flute + warm expressive Cello + Guzheng
  * - Station 07 (Glacial Sled): Crystalline Winter Celesta + lush Strings Pad + subtle sleigh bells
- * - Station 08 (Sunset Lagoon): Deep warm Cello + golden-hour Pad + Felt Piano
- * - Stations 09..13 (Cosmic Lake & Deep Space): Ethereal Cosmic Synth + long-reverb Piano + starry Celesta
- * - Sakura Sunrise Rebirth (end 13 -> 01): Radiant Piano + Guzheng + Flute + morning-dew Celesta + Fūrin chimes
+ * - Station 08 (Aurora Borealis Fjord): Shimmering Aurora Celesta + ethereal Cosmic Synth + lush Nordic Pad + soft Piano
+ * - Station 09 (Sunset Lagoon): Deep warm Cello + golden-hour Pad + Felt Piano
+ * - Stations 10..14 (Cosmic Lake & Deep Space): Ethereal Cosmic Synth + long-reverb Piano + starry Celesta
+ * - Sakura Sunrise Rebirth (end 14 -> 01): Radiant Piano + Guzheng + Flute + morning-dew Celesta + Fūrin chimes
  */
 export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix {
   const autumn = clamp01(factors.autumnFactor);
   const glacier = clamp01(factors.glacierFactor);
+  const aurora = clamp01(factors.auroraFactor ?? 0);
   const sunset = clamp01(factors.sunsetFactor);
   const cosmos = clamp01(factors.cosmosFactor);
   const stars = clamp01(factors.cosmosStars);
@@ -80,13 +83,14 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
   const sakura = clamp01(factors.sakuraSunriseFactor);
 
   // Remaining weight defaults to the signature moonlit oriental river ensemble (Stations 01..05)
-  const specialPeak = Math.max(autumn, glacier, sunset, cosmos, sakura);
+  const specialPeak = Math.max(autumn, glacier, aurora, sunset, cosmos, sakura);
   const oriental = clamp01(1 - specialPeak);
-  const totalW = Math.max(0.0001, oriental + autumn + glacier + sunset + cosmos + sakura);
+  const totalW = Math.max(0.0001, oriental + autumn + glacier + aurora + sunset + cosmos + sakura);
 
   const wOri = oriental / totalW;
   const wAut = autumn / totalW;
   const wGla = glacier / totalW;
+  const wAur = aurora / totalW;
   const wSun = sunset / totalW;
   const wCos = cosmos / totalW;
   const wSak = sakura / totalW;
@@ -98,6 +102,7 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
     wOri * 1.0 +
     wAut * 0.88 +
     wGla * 0.72 +
+    wAur * 0.88 +
     wSun * 1.04 +
     wCos * 0.80 +
     wSak * 1.08;
@@ -106,6 +111,7 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
     wOri * 1.02 +
     wAut * 0.74 +
     wGla * 0.08 +
+    wAur * 0.14 +
     wSun * 0.30 +
     wCos * 0.04 +
     wSak * 1.12;
@@ -114,6 +120,7 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
     wOri * 1.0 +
     wAut * 1.14 +
     wGla * 0.14 +
+    wAur * 0.36 +
     wSun * 0.46 +
     wCos * 0.04 +
     wSak * 1.06;
@@ -122,6 +129,7 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
     wOri * 0.72 +
     wAut * 0.88 +
     wGla * 1.10 +
+    wAur * 1.14 +
     wSun * 1.14 +
     wCos * 0.86 +
     wSak * 0.86;
@@ -130,6 +138,7 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
     wOri * 0.06 +
     wAut * 0.0 +
     wGla * 1.18 +
+    wAur * 1.06 +
     wSun * 0.04 +
     wCos * (0.58 + cosmosSparkle * 0.48) +
     wSak * 0.74;
@@ -138,6 +147,7 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
     wOri * 0.14 +
     wAut * 1.08 +
     wGla * 0.40 +
+    wAur * 0.44 +
     wSun * 1.22 +
     wCos * (0.20 + galaxies * 0.24) +
     wSak * 0.32;
@@ -146,6 +156,7 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
     wOri * 0.0 +
     wAut * 0.0 +
     wGla * 0.16 +
+    wAur * 0.78 +
     wSun * 0.08 +
     wCos * (1.12 + cosmosGrand * 0.20) +
     wSak * 0.18;
@@ -154,6 +165,7 @@ export function computeBiomeMusicMix(factors: BiomeAudioFactors): BiomeMusicMix 
     wOri * 0.46 +
     wAut * 0.54 +
     wGla * 0.62 +
+    wAur * 0.70 +
     wSun * 0.58 +
     wCos * 0.76 +
     wSak * 0.54;

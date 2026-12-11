@@ -57,6 +57,7 @@ test('computeBiomeMusicMix evolves instrumentation distinctively and smoothly ac
   const zero = {
     autumnFactor: 0,
     glacierFactor: 0,
+    auroraFactor: 0,
     sunsetFactor: 0,
     cosmosFactor: 0,
     cosmosStars: 0,
@@ -69,6 +70,7 @@ test('computeBiomeMusicMix evolves instrumentation distinctively and smoothly ac
   const oriental = computeBiomeMusicMix(zero);
   const autumn = computeBiomeMusicMix({ ...zero, autumnFactor: 1 });
   const glacier = computeBiomeMusicMix({ ...zero, glacierFactor: 1 });
+  const aurora = computeBiomeMusicMix({ ...zero, auroraFactor: 1 });
   const sunset = computeBiomeMusicMix({ ...zero, sunsetFactor: 1 });
   const cosmos = computeBiomeMusicMix({ ...zero, cosmosFactor: 1, cosmosGalaxies: 1 });
   const sakuraRebirth = computeBiomeMusicMix({ ...zero, sakuraSunriseFactor: 1 });
@@ -82,10 +84,18 @@ test('computeBiomeMusicMix evolves instrumentation distinctively and smoothly ac
   // Station 07: Glacier transforms into crystalline Celesta + sleigh bells, receding Guzheng/Flute
   assert.ok(glacier.celesta > 1.0 && glacier.sleighBells > 0.9 && glacier.guzheng < 0.15);
 
-  // Station 08: Sunset Lagoon swells with warm Cello + lush Pad
+  // Station 08: Aurora Borealis Fjord blends shimmering Celesta + ethereal Cosmic Synth + lush Pad + spacious reverb
+  assert.ok(
+    aurora.celesta > 1.0 &&
+      aurora.cosmicSynth > 0.7 &&
+      aurora.pad > 1.05 &&
+      aurora.reverbWet > oriental.reverbWet + 0.2
+  );
+
+  // Station 09: Sunset Lagoon swells with warm Cello + lush Pad
   assert.ok(sunset.cello > 1.1 && sunset.pad > 1.0);
 
-  // Stations 09..13: Deep space shifts to Cosmic Synth + vast reverb, pulling back Guzheng/Flute
+  // Stations 10..14: Deep space shifts to Cosmic Synth + vast reverb, pulling back Guzheng/Flute
   assert.ok(
     cosmos.cosmicSynth > 1.1 &&
       cosmos.reverbWet > oriental.reverbWet + 0.25 &&

@@ -202,15 +202,16 @@ test('valley topography carves continuous navigable river & lake basins while ri
   assert.ok(dryFlankPoints > 420, 'valley flanks should form dry forested hillsides above water');
 });
 
-test('two-tier ballistic waterfall canyon drops 192 units smoothly with synchronized camera & boat plunge across 1300u 13-station ecosystem', () => {
-  const upperCam = sampleCameraPath(24); // u ~ 0.018 (Station 01 upper headwaters +192)
-  const tier1Plunge = sampleCameraPath(124.2); // u ~ 0.0955 (mid-plunge down 76u Tier 1 waterfall)
-  const midBasin = sampleCameraPath(195); // u ~ 0.150 (Station 03 deep cypress gorge +116)
-  const tier2Plunge = sampleCameraPath(264.5); // u ~ 0.2035 (mid-plunge down 116u Tier 2 abyss)
-  const plungeLagoon = sampleCameraPath(365); // u ~ 0.281 (Station 05 vast mirror sanctuary lake 0.0)
-  const cosmicStation = sampleCameraPath(1026); // u ~ 0.789 (Cosmic Mirror Observatory +192.0)
+test('two-tier ballistic waterfall canyon drops 192 units smoothly with synchronized camera & boat plunge across 1400u 14-station ecosystem', () => {
+  const upperCam = sampleCameraPath(26); // u ~ 0.019 (Station 01 upper headwaters +192)
+  const tier1Plunge = sampleCameraPath(133.7); // u ~ 0.0955 (mid-plunge down 76u Tier 1 waterfall)
+  const midBasin = sampleCameraPath(210); // u ~ 0.150 (Station 03 deep cypress gorge +116)
+  const tier2Plunge = sampleCameraPath(284.9); // u ~ 0.2035 (mid-plunge down 116u Tier 2 abyss)
+  const plungeLagoon = sampleCameraPath(393); // u ~ 0.281 (Station 05 vast mirror sanctuary lake 0.0)
+  const auroraStation = sampleCameraPath(726); // u ~ 0.519 (Station 08 Aurora Borealis Fjord +192.0)
+  const cosmicStation = sampleCameraPath(1126); // u ~ 0.804 (Cosmic Mirror Observatory +192.0)
 
-  assert.equal(VALLEY_LOOP_LENGTH, 1300, 'ecosystem loop should span 1300 units across 13 stations');
+  assert.equal(VALLEY_LOOP_LENGTH, 1400, 'ecosystem loop should span 1400 units across 14 stations');
   assert.ok(
     upperCam.y - midBasin.y > 72.0,
     'Tier 1 waterfall should drop ~76 units to the deep cypress gorge'
@@ -224,7 +225,7 @@ test('two-tier ballistic waterfall canyon drops 192 units smoothly with synchron
     'total two-tier cascade descent should exceed 186 units of vertical depth'
   );
   assert.ok(
-    getCascadeSlope(-124.2) > 3.2 && getCascadeSlope(-264.5) > 3.8,
+    getCascadeSlope(-133.7) > 3.0 && getCascadeSlope(-284.9) > 3.5,
     'both monumental waterfall faces should be steep ballistic drops'
   );
   assert.ok(
@@ -242,6 +243,14 @@ test('two-tier ballistic waterfall canyon drops 192 units smoothly with synchron
     'camera should pitch smoothly downward following the boat into both waterfall chasms'
   );
   assert.ok(
+    Math.abs(getWaterSurfaceY(-726) - (192.0 - 0.35)) < 1e-6,
+    'Station 08 Aurora Borealis Fjord lake should sit completely flat at +192.0 summit elevation'
+  );
+  assert.ok(
+    auroraStation.lookY > auroraStation.y + 1.8,
+    'camera in Station 08 Aurora Borealis Fjord should tilt gently upward to frame overhead curtains and lake reflections'
+  );
+  assert.ok(
     cosmicStation.lookY > cosmicStation.y + 3.5,
     'camera across the Cosmic Observatory stations should tilt gracefully upward toward the planets, stars, nebulae, meteors, and galaxies'
   );
@@ -252,7 +261,7 @@ test('two-tier ballistic waterfall canyon drops 192 units smoothly with synchron
 });
 
 test('rowboat kinematics stay buoyantly seated on calm water and dive nose-down with braced oars on waterfall plunges', () => {
-  for (const progress of [0, 40, 195, 365, 510, 630, 826, 1026, 1226]) {
+  for (const progress of [0, 40, 210, 393, 526, 626, 726, 826, 1026, 1326]) {
     const cam = sampleCameraPath(progress);
     const pose = sampleBoatPose(progress, 4.2);
     const waterY = getWaterSurfaceY(pose.z);
@@ -276,7 +285,7 @@ test('rowboat kinematics stay buoyantly seated on calm water and dive nose-down 
   }
 
   // Verify realistic nose-down waterfall dive & oar bracing synchronization
-  const plungePose = sampleBoatPose(117.5, 2.0);
+  const plungePose = sampleBoatPose(126.5, 2.0);
   assert.ok(
     plungePose.plungeFactor > 0.65,
     'boat should engage plungeFactor > 0.65 during waterfall descent so oars brace cleanly'
@@ -287,11 +296,11 @@ test('rowboat kinematics stay buoyantly seated on calm water and dive nose-down 
   );
 });
 
-test('dynamic nocturnal drizzle weather stays smoothly bounded in [0, 1], varies over time, and clears across all 5 Cosmic Observatory stations', () => {
+test('dynamic nocturnal drizzle weather stays smoothly bounded in [0, 1], varies over time, and clears across Aurora Fjord and all 5 Cosmic Observatory stations', () => {
   let minVal = 1;
   let maxVal = 0;
   for (let t = 0; t < 60; t += 3) {
-    for (const z of [-24, -195, -365, -510, -630, -740]) {
+    for (const z of [-26, -210, -393, -526, -626, -826]) {
       const intensity = getWeatherRainIntensity(z, t);
       assert.ok(
         intensity >= 0 && intensity <= 1,
@@ -305,32 +314,33 @@ test('dynamic nocturnal drizzle weather stays smoothly bounded in [0, 1], varies
     maxVal - minVal > 0.35,
     'weather intensity should breathe smoothly across light mist and active nocturnal drizzle'
   );
-  const headwaters = getWeatherRainIntensity(-24, 4.0);
-  const gorge = getWeatherRainIntensity(-195, 4.0);
+  const headwaters = getWeatherRainIntensity(-26, 4.0);
+  const gorge = getWeatherRainIntensity(-210, 4.0);
   assert.ok(
     gorge > headwaters,
     'deep cypress gorge should receive a gentle microclimate drizzle boost'
   );
-  for (const z of [-826, -926, -1026, -1126, -1226]) {
+  for (const z of [-726, -926, -1026, -1126, -1226, -1326]) {
     assert.ok(
       getWeatherRainIntensity(z, 4.0) < 0.12,
-      `cosmic station at z=${z} should have crystal-clear cloud-free skies`
+      `aurora/cosmic station at z=${z} should have crystal-clear cloud-free skies`
     );
   }
 });
 
-test('atmosphere phase transitions smoothly across all 13 stations including 5 sequential cosmic chapters and wraps seamlessly', () => {
-  const dusk = getAtmospherePhase(-32); // u ~ 0.025 (Sakura Headwaters)
-  const midnight = getAtmospherePhase(-365); // u ~ 0.281 (Mirror Sanctuary)
-  const autumn = getAtmospherePhase(-510); // u ~ 0.392 (Autumn Maple & Twilight Lavender)
-  const glacier = getAtmospherePhase(-630); // u ~ 0.485 (Glacial Frost Valley)
-  const dawn = getAtmospherePhase(-740); // u ~ 0.569 (Golden Dawn Highlands)
+test('atmosphere phase transitions smoothly across all 14 stations including Aurora Fjord before Sunset, 5 sequential cosmic chapters, and wraps seamlessly', () => {
+  const dusk = getAtmospherePhase(-32); // u ~ 0.023 (Sakura Headwaters)
+  const midnight = getAtmospherePhase(-393); // u ~ 0.281 (Mirror Sanctuary)
+  const autumn = getAtmospherePhase(-526); // u ~ 0.376 (Station 06: Autumn Maple & Twilight Lavender)
+  const glacier = getAtmospherePhase(-626); // u ~ 0.447 (Station 07: Glacial Frost Valley)
+  const aurora = getAtmospherePhase(-726); // u ~ 0.519 (Station 08: Boreal Aurora Fjord right before Sunset)
+  const dawn = getAtmospherePhase(-826); // u ~ 0.590 (Station 09: Golden Sunset Lagoon)
 
-  const stars = getAtmospherePhase(-826); // Station 09: Estrellas y Constelaciones Reales
-  const planets = getAtmospherePhase(-926); // Station 10: Planetas
-  const nebulae = getAtmospherePhase(-1026); // Station 11: Nebulosas
-  const meteors = getAtmospherePhase(-1126); // Station 12: Meteoros
-  const galaxies = getAtmospherePhase(-1226); // Station 13: Galaxias
+  const stars = getAtmospherePhase(-926); // Station 10: Estrellas y Constelaciones Reales
+  const planets = getAtmospherePhase(-1026); // Station 11: Planetas
+  const nebulae = getAtmospherePhase(-1126); // Station 12: Nebulosas
+  const meteors = getAtmospherePhase(-1226); // Station 13: Meteoros
+  const galaxies = getAtmospherePhase(-1326); // Station 14: Galaxias
 
   assert.ok(dusk.duskFactor > 0.65 && dusk.dawnFactor < 0.05, 'headwaters should open in deep dusk');
   assert.ok(
@@ -342,58 +352,71 @@ test('atmosphere phase transitions smoothly across all 13 stations including 5 s
     'Station 06 should peak in warm twilight autumn maple atmosphere'
   );
   assert.ok(
-    glacier.glacierFactor > 0.85 && glacier.autumnFactor < 0.05 && glacier.dawnFactor < 0.05,
+    glacier.glacierFactor > 0.85 && glacier.autumnFactor < 0.05 && glacier.auroraFactor < 0.05,
     'Station 07 should peak in crisp alpine glacier atmosphere'
   );
   assert.ok(
-    dawn.dawnFactor > 0.8 && dawn.fogR > midnight.fogR + 0.08 && dawn.starVisibility < 0.45,
-    'Station 08 highland climb should warm into golden misty sunset'
+    aurora.auroraFactor > 0.95 &&
+      aurora.glacierFactor < 0.05 &&
+      aurora.dawnFactor < 0.05 &&
+      aurora.starVisibility > 0.95,
+    'Station 08 should isolate the starry Boreal Aurora Fjord immediately before Golden Sunset'
+  );
+  assert.ok(
+    dawn.dawnFactor > 0.9 &&
+      dawn.auroraFactor < 0.05 &&
+      dawn.fogR > midnight.fogR + 0.08 &&
+      dawn.starVisibility < 0.45,
+    'Station 09 should warm into golden misty sunset immediately after Aurora Fjord'
   );
 
-  // Verify exact sequential order & separation of the 5 cosmic stations (09 Estrellas/Constelaciones -> 10 Planetas -> 11 Nebulosas -> 12 Meteoros -> 13 Galaxias)
+  // Verify exact sequential order & separation of the 5 cosmic stations (10 Estrellas/Constelaciones -> 11 Planetas -> 12 Nebulosas -> 13 Meteoros -> 14 Galaxias)
   assert.ok(
     stars.cosmosFactor > 0.95 && stars.cosmosStars > 0.95 && stars.cosmosPlanets < 0.05,
-    'Station 09 should isolate Estrellas y Constelaciones Reales immediately after sunset'
+    'Station 10 should isolate Estrellas y Constelaciones Reales immediately after sunset'
   );
   assert.ok(
     planets.cosmosFactor > 0.95 && planets.cosmosPlanets > 0.95 && planets.cosmosStars < 0.05 && planets.cosmosNebulae < 0.05,
-    'Station 10 should isolate Planetas emerging after the starry night'
+    'Station 11 should isolate Planetas emerging after the starry night'
   );
   assert.ok(
     nebulae.cosmosFactor > 0.95 && nebulae.cosmosNebulae > 0.95 && nebulae.cosmosPlanets < 0.05 && nebulae.cosmosMeteors < 0.05,
-    'Station 11 should isolate Nebulosas'
+    'Station 12 should isolate Nebulosas'
   );
   assert.ok(
     meteors.cosmosFactor > 0.95 && meteors.cosmosMeteors > 0.95 && nebulae.cosmosMeteors < 0.05 && meteors.cosmosGalaxies < 0.05,
-    'Station 12 should isolate Meteoros'
+    'Station 13 should isolate Meteoros'
   );
   assert.ok(
     galaxies.cosmosFactor > 0.95 && galaxies.cosmosGalaxies > 0.95 && galaxies.cosmosMeteors < 0.05,
-    'Station 13 should isolate Galaxias'
+    'Station 14 should isolate Galaxias'
   );
 
-  // Verify 1:1 alignment with 13 motivational hero chapters (segment = 100)
-  const seg = VALLEY_LOOP_LENGTH / 13;
-  assert.equal(getHeroChapterState(826, 13, seg).index, 8);
-  assert.equal(getHeroChapterState(926, 13, seg).index, 9);
-  assert.equal(getHeroChapterState(1026, 13, seg).index, 10);
-  assert.equal(getHeroChapterState(1126, 13, seg).index, 11);
-  assert.equal(getHeroChapterState(1226, 13, seg).index, 12);
+  // Verify 1:1 alignment with 14 motivational hero chapters (segment = 100)
+  const seg = VALLEY_LOOP_LENGTH / 14;
+  assert.equal(getHeroChapterState(726, 14, seg).index, 7);
+  assert.equal(getHeroChapterState(826, 14, seg).index, 8);
+  assert.equal(getHeroChapterState(926, 14, seg).index, 9);
+  assert.equal(getHeroChapterState(1026, 14, seg).index, 10);
+  assert.equal(getHeroChapterState(1126, 14, seg).index, 11);
+  assert.equal(getHeroChapterState(1226, 14, seg).index, 12);
+  assert.equal(getHeroChapterState(1326, 14, seg).index, 13);
 
   const a = getAtmospherePhase(-5);
   const b = getAtmospherePhase(-5 - VALLEY_LOOP_LENGTH);
+  assert.ok(Math.abs(a.auroraFactor - b.auroraFactor) < 1e-6);
   assert.ok(Math.abs(a.dawnFactor - b.dawnFactor) < 1e-6);
   assert.ok(Math.abs(a.cosmosFactor - b.cosmosFactor) < 1e-6);
   assert.ok(Math.abs(a.cosmosGalaxies - b.cosmosGalaxies) < 1e-6);
   assert.ok(Math.abs(a.sakuraSunriseFactor - b.sakuraSunriseFactor) < 1e-6);
   assert.ok(Math.abs(a.fogR - b.fogR) < 1e-6);
 
-  // Verify Bosque de Cerezos al Amanecer rebirth bridge sits cleanly right after Galaxies (13 -> 01)
-  const rebirthLate = getAtmospherePhase(-1285); // u ~ 0.988
-  const rebirthEarly = getAtmospherePhase(-10); // u ~ 0.008
+  // Verify Bosque de Cerezos al Amanecer rebirth bridge sits cleanly right after Galaxies (14 -> 01)
+  const rebirthLate = getAtmospherePhase(-1385); // u ~ 0.989
+  const rebirthEarly = getAtmospherePhase(-10); // u ~ 0.007
   assert.ok(
     galaxies.sakuraSunriseFactor < 0.05,
-    'Station 13 Galaxies should remain deep-space dark before Sakura Sunrise opens'
+    'Station 14 Galaxies should remain deep-space dark before Sakura Sunrise opens'
   );
   assert.ok(
     rebirthLate.sakuraSunriseFactor > 0.85 && rebirthEarly.sakuraSunriseFactor > 0.85,
@@ -404,8 +427,8 @@ test('atmosphere phase transitions smoothly across all 13 stations including 5 s
     'deep-space cosmos should recede cleanly as the Sakura Sunrise Rebirth bridge opens'
   );
 
-  const nearTemple = getTempleProximity(-85.8); // u = 0.066
-  const farTemple = getTempleProximity(-1026); // u = 0.789
+  const nearTemple = getTempleProximity(-92.4); // u = 0.066
+  const farTemple = getTempleProximity(-1126); // u = 0.804
   assert.ok(nearTemple > 0.9 && farTemple < 0.1);
 });
 

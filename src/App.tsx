@@ -45,6 +45,11 @@ const HERO_CHAPTERS: HeroChapter[] = [
     captionLine2: 'la corriente nunca deja de fluir.',
   },
   {
+    headline: 'Danza con tu propia luz.',
+    captionLine1: 'Bajo las auroras del norte,',
+    captionLine2: 'hasta la noche más fría sabe brillar.',
+  },
+  {
     headline: 'Camina hacia el atardecer.',
     captionLine1: 'Cada cuesta te regala la altura',
     captionLine2: 'y un sol inmenso en tu horizonte.',

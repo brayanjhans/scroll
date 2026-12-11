@@ -409,18 +409,18 @@ export function createAlpineSnowVault(
 
     group.position.copy(cameraPos);
 
-    // Local travel [0..1] across Station 07 (progress ~ 555..690) so the real snow peaks loom closer!
+    // Local travel [0..1] across Station 07 (progress ~ 576..686) so the real snow peaks loom closer!
     const loopProg =
       ((progress % VALLEY_LOOP_LENGTH) + VALLEY_LOOP_LENGTH) % VALLEY_LOOP_LENGTH;
-    const approach = easeInOutQuad((loopProg - 555) / 135);
+    const approach = easeInOutQuad((loopProg - 576) / 110);
 
-    // Live flowing Aurora Borealis curtains shimmering overhead
+    // Subtle high-altitude polar glow in Station 07 (foreshadowing the grand Station 08 Aurora Borealis Fjord ahead!)
     auroraBackMat.uniforms.uTime.value = elapsed;
-    auroraBackMat.uniforms.uOpacity.value = vis * 0.92;
+    auroraBackMat.uniforms.uOpacity.value = vis * 0.36;
     auroraMidMat.uniforms.uTime.value = elapsed;
-    auroraMidMat.uniforms.uOpacity.value = vis * 0.96;
+    auroraMidMat.uniforms.uOpacity.value = vis * 0.34;
     auroraFrontMat.uniforms.uTime.value = elapsed;
-    auroraFrontMat.uniforms.uOpacity.value = vis * 0.84;
+    auroraFrontMat.uniforms.uOpacity.value = vis * 0.28;
 
     mainPanoMat.uniforms.uOpacity.value = vis * 0.98;
     mainPanoMat.uniforms.uTime.value = elapsed;

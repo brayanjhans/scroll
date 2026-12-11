@@ -79,6 +79,7 @@ export class ValleyAudioStore {
   private currentMix: BiomeMusicMix = computeBiomeMusicMix({
     autumnFactor: 0,
     glacierFactor: 0,
+    auroraFactor: 0,
     sunsetFactor: 0,
     cosmosFactor: 0,
     cosmosStars: 0,
@@ -1020,6 +1021,7 @@ export class ValleyAudioStore {
       return;
     }
     const now = this.ctx.currentTime;
+    const auroraFactor = biomeFactors?.auroraFactor ?? 0;
     const cosmosFactor = biomeFactors?.cosmosFactor ?? 0;
     const sakuraSunriseFactor = biomeFactors?.sakuraSunriseFactor ?? 0;
 
@@ -1027,6 +1029,7 @@ export class ValleyAudioStore {
     const mix = computeBiomeMusicMix({
       autumnFactor: biomeFactors?.autumnFactor ?? 0,
       glacierFactor,
+      auroraFactor,
       sunsetFactor: biomeFactors?.sunsetFactor ?? 0,
       cosmosFactor,
       cosmosStars: biomeFactors?.cosmosStars ?? 0,
@@ -1060,8 +1063,8 @@ export class ValleyAudioStore {
       this.reverbWetGain.gain.setTargetAtTime(mix.reverbWet, now, 0.95);
     }
 
-    // 2. Shape environmental foley channels per biome (waterfalls, alpine snow glide, serene space stillness)
-    const spaceStillness = 1 - cosmosFactor * 0.72;
+    // 2. Shape environmental foley channels per biome (waterfalls, alpine snow glide, serene arctic/space stillness)
+    const spaceStillness = 1 - Math.max(cosmosFactor * 0.72, auroraFactor * 0.48);
     if (this.waterfallGain && this.waterfallFilter) {
       const targetFallGain = (0.010 + waterfallFactor * 0.145) * spaceStillness;
       const targetFallFreq = 220 + waterfallFactor * 720;

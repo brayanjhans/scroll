@@ -1945,13 +1945,13 @@ export function createCosmicVault(
         ((progress % VALLEY_LOOP_LENGTH) + VALLEY_LOOP_LENGTH) %
         VALLEY_LOOP_LENGTH;
 
-      // Station 09 (775..885): Starry Night & Real Constellations right after the Sunset hides!
-      // Station 10 (875..985): Planets slowly emerging out of the starry night!
-      const starsT = stationApproach(loopProg, 775, 885);
-      const planetsT = stationApproach(loopProg, 875, 985);
-      const nebulaeT = stationApproach(loopProg, 975, 1085);
-      const meteorsT = stationApproach(loopProg, 1075, 1185);
-      const galaxiesT = stationApproach(loopProg, 1175, 1285);
+      // Station 10 (876..986): Starry Night & Real Constellations right after the Sunset hides!
+      // Station 11 (976..1086): Planets slowly emerging out of the starry night!
+      const starsT = stationApproach(loopProg, 876, 986);
+      const planetsT = stationApproach(loopProg, 976, 1086);
+      const nebulaeT = stationApproach(loopProg, 1076, 1186);
+      const meteorsT = stationApproach(loopProg, 1176, 1286);
+      const galaxiesT = stationApproach(loopProg, 1276, 1386);
 
       // 3D Forward-Flying Ambient Star Volume driven by BOTH elapsed time AND live user scroll!
       const starTravel = elapsed * 14.0 + progress * 2.4;

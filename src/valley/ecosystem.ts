@@ -4102,15 +4102,15 @@ export function createValleyEcosystem(
 
   const treeRng = createRng(4831);
   const treePlacements: TreePlacement[] = [];
-  const treeCount = 260;
+  const treeCount = 285;
 
   let attempts = 0;
-  while (treePlacements.length < treeCount && attempts < 3400) {
+  while (treePlacements.length < treeCount && attempts < 3800) {
     attempts++;
-    const u = treeRng() * 0.612;
-    // Skip both waterfalls, Moon Bridge 1, AND keep Stations 09..13 Cosmic Observatory horizon completely unobstructed!
+    const u = treeRng() * 0.634;
+    // Skip both waterfalls, Moon Bridge 1, AND keep Stations 10..14 Cosmic Observatory horizon completely unobstructed!
     if ((u > 0.080 && u < 0.114) || (u > 0.182 && u < 0.226)) continue;
-    if (u > 0.606) continue;
+    if (u > 0.628) continue;
     if (Math.abs(u - 0.038) < 0.009) continue;
 
     const side = treeRng() < 0.5 ? -1 : 1;
@@ -4118,22 +4118,47 @@ export function createValleyEcosystem(
     if (Math.abs(u - 0.066) < 0.014 && side > 0) continue;
     if (Math.abs(u - 0.276) < 0.016 && side < 0) continue;
     if (Math.abs(u - 0.130) < 0.012 && side < 0) continue;
-    if (Math.abs(u - 0.556) < 0.012 && side > 0) continue;
+    if (Math.abs(u - 0.594) < 0.012 && side > 0) continue;
     const isSanctuary = u > 0.220 && u < 0.348;
-    const isHighlandRedwood = u > 0.525 && u <= 0.606;
-    const minLat = isSanctuary ? 19.0 : 12.2;
-    const maxLat = isSanctuary ? 37.5 : 33.5;
+    const isAuroraFjord = u >= 0.490 && u <= 0.560;
+    const isHighlandRedwood = u > 0.560 && u <= 0.628;
+    const minLat = isSanctuary ? 19.0 : isAuroraFjord ? 14.8 : 12.2;
+    const maxLat = isSanctuary ? 37.5 : isAuroraFjord ? 32.5 : 33.5;
     const lateralX =
       side * (minLat + Math.pow(treeRng(), 0.85) * (maxLat - minLat));
     const baseZ = VALLEY_LOOP_LENGTH * (1 - u);
 
-    const redwoodBoost = isHighlandRedwood ? 1.28 : 1.0;
-    const scaleY = (0.78 + treeRng() * 0.92) * redwoodBoost;
-    const scaleXZ = (0.76 + treeRng() * 0.65) * (isHighlandRedwood ? 1.15 : 1.0);
+    const heightBoost = isHighlandRedwood ? 1.28 : isAuroraFjord ? 1.32 : 1.0;
+    const widthScale = isHighlandRedwood ? 1.15 : isAuroraFjord ? 0.78 : 1.0;
+    const scaleY = (0.78 + treeRng() * 0.92) * heightBoost;
+    const scaleXZ = (0.76 + treeRng() * 0.65) * widthScale;
 
     treePlacements.push({
       baseZ,
       lateralX,
+      scaleY,
+      scaleXZ,
+      rotY: treeRng() * Math.PI * 2,
+    });
+  }
+
+  // Dedicated dense Nordic spruce/pine silhouette border lining BOTH shores of Station 08 Aurora Borealis Fjord (Reference Photos 1, 2 & 3!)
+  // Leaves the central mirror fjord lake cleanly open while framing the glowing green/magenta aurora curtains with slender dark pine treetops!
+  const nordicPineCount = 72;
+  for (let i = 0; i < nordicPineCount; i++) {
+    const t = i / (nordicPineCount - 1);
+    const u = 0.492 + t * 0.066 + (treeRng() - 0.5) * 0.0025;
+    const side = i % 2 === 0 ? -1 : 1;
+    // Two staggered depth rows: shoreline silhouettes (14..20u) and taller ridge-crest pines behind (20..30u)
+    const isBackRow = i % 4 >= 2;
+    const lat = isBackRow
+      ? 20.5 + treeRng() * 10.5
+      : 14.2 + treeRng() * 6.2;
+    const scaleY = (isBackRow ? 1.25 : 0.98) + treeRng() * 0.88;
+    const scaleXZ = 0.58 + treeRng() * 0.34;
+    treePlacements.push({
+      baseZ: VALLEY_LOOP_LENGTH * (1 - u),
+      lateralX: side * lat,
       scaleY,
       scaleXZ,
       rotY: treeRng() * Math.PI * 2,
@@ -4156,14 +4181,22 @@ export function createValleyEcosystem(
   const tmpColor = new THREE.Color();
   for (let i = 0; i < treePlacements.length; i++) {
     const uTree = 1 - treePlacements[i].baseZ / VALLEY_LOOP_LENGTH;
-    if (uTree > 0.518) {
-      // Station 08 Golden Sunset Lagoon: sun-kissed golden-amber & sunset-bronze cypress & redwood needles
+    if (uTree > 0.568) {
+      // Station 09 Golden Sunset Lagoon: deep warm sunset-bronze cypress & redwood needles
       tmpColor.setHSL(
         0.082 + (treeRng() - 0.5) * 0.035,
         0.72 + treeRng() * 0.20,
-        0.38 + treeRng() * 0.14
+        0.16 + treeRng() * 0.08
       );
-    } else if (uTree > 0.436) {
+    } else if (uTree >= 0.486) {
+      // Station 08 Aurora Borealis Fjord: true deep dark Nordic boreal spruce silhouettes framing the glowing curtains (Reference Photos 1-3!)
+      const shade = treeRng();
+      tmpColor.setRGB(
+        0.012 + shade * 0.010,
+        0.028 + shade * 0.016,
+        0.022 + shade * 0.012
+      );
+    } else if (uTree > 0.418) {
       // Station 07 Glacial Frost Valley: snow-dusted alpine frost pines (silvery blue-white needles!)
       tmpColor.setHSL(
         0.56 + (treeRng() - 0.5) * 0.035,
@@ -4222,8 +4255,8 @@ export function createValleyEcosystem(
       u = 0.226 + bambooRng() * 0.114;
       latRange = [14.5, 22.5];
     } else {
-      u = 0.532 + bambooRng() * 0.070;
-      latRange = [9.2, 16.2];
+      u = 0.580 + bambooRng() * 0.048;
+      latRange = [9.8, 16.5];
     }
     const side = bambooRng() < 0.5 ? -1 : 1;
     if (Math.abs(u - 0.066) < 0.011 && side > 0) continue;
@@ -4592,11 +4625,11 @@ export function createValleyEcosystem(
   const fernRng = createRng(7319);
   const fernPlacements: WaterPropPlacement[] = [];
   for (let i = 0; i < 520; i++) {
-    const u = fernRng() * 0.610;
-    // Avoid steep waterfall chutes, icy Glacier Station 07, and Cosmic Observatory Stations 09..13
+    const u = fernRng() * 0.630;
+    // Avoid steep waterfall chutes, icy Glacier Station 07, Nordic Aurora Fjord Station 08, and Cosmic Observatory Stations 10..14
     if ((u > 0.080 && u < 0.114) || (u > 0.182 && u < 0.226)) continue;
-    if (u > 0.436 && u < 0.526) continue;
-    if (u > 0.606) continue;
+    if (u > 0.418 && u < 0.562) continue;
+    if (u > 0.626) continue;
     const side = fernRng() < 0.5 ? -1 : 1;
     const isLake = u > 0.222 && u < 0.350;
     const minLat = isLake ? 10.6 : 5.0;
@@ -4765,9 +4798,9 @@ export function createValleyEcosystem(
 
   const mapleRng = createRng(8429);
   const maplePlacements: WaterPropPlacement[] = [];
-  // 42 Scarlet Momiji trees in Station 06 (u = 0.348..0.436)
+  // 42 Scarlet Momiji trees in Station 06 (u = 0.346..0.420)
   for (let i = 0; i < 42; i++) {
-    const u = 0.348 + (i / 42) * 0.088 + (mapleRng() - 0.5) * 0.003;
+    const u = 0.346 + (i / 42) * 0.074 + (mapleRng() - 0.5) * 0.003;
     const side = i % 2 === 0 ? -1 : 1;
     const lat = 8.4 + Math.pow(mapleRng(), 0.9) * 11.5;
     maplePlacements.push({
@@ -4778,11 +4811,11 @@ export function createValleyEcosystem(
       phase: mapleRng() * Math.PI * 2,
     });
   }
-  // 24 Sunlit Golden-Amber & Copper-Gold Trees framing the Station 08 Sunset Lagoon (u = 0.530..0.602)
+  // 24 Sunlit Golden-Amber & Copper-Gold Trees framing the Station 09 Sunset Lagoon (u = 0.582..0.630 — cleanly past Aurora Fjord!)
   for (let i = 0; i < 24; i++) {
-    const u = 0.530 + (i / 24) * 0.072 + (mapleRng() - 0.5) * 0.002;
+    const u = 0.582 + (i / 24) * 0.048 + (mapleRng() - 0.5) * 0.002;
     const side = i % 2 === 0 ? -1 : 1;
-    if (Math.abs(u - 0.556) < 0.011 && side > 0) continue; // Keep Pavilion 2 clearing open
+    if (Math.abs(u - 0.594) < 0.011 && side > 0) continue; // Keep Pavilion 2 clearing open
     const lat = 12.4 + Math.pow(mapleRng(), 0.85) * 10.5;
     maplePlacements.push({
       baseZ: VALLEY_LOOP_LENGTH * (1 - u),
@@ -4819,7 +4852,7 @@ export function createValleyEcosystem(
   ];
   for (let i = 0; i < maplePlacements.length; i++) {
     const uM = 1 - maplePlacements[i].baseZ / VALLEY_LOOP_LENGTH;
-    if (uM > 0.520) {
+    if (uM > 0.556) {
       mapleLeafInst.setColorAt(i, sunsetGoldTreeTints[i % sunsetGoldTreeTints.length]);
     } else {
       mapleLeafInst.setColorAt(i, mapleTints[i % mapleTints.length]);
@@ -4854,10 +4887,10 @@ export function createValleyEcosystem(
   const bushRng = createRng(6133);
   const bushPlacements: WaterPropPlacement[] = [];
   for (let i = 0; i < 380; i++) {
-    const u = bushRng() * 0.610;
+    const u = bushRng() * 0.630;
     if ((u > 0.080 && u < 0.114) || (u > 0.182 && u < 0.226)) continue;
-    if (u > 0.436 && u < 0.526) continue; // Snow & ice in Glacier valley
-    if (u > 0.606) continue; // Open Cosmic Observatory Stations 09..13
+    if (u > 0.418 && u < 0.562) continue; // Snow in Glacier valley & dark Nordic shores in Aurora Fjord
+    if (u > 0.626) continue; // Open Cosmic Observatory Stations 10..14
     const side = bushRng() < 0.5 ? -1 : 1;
     const isLake = u > 0.222 && u < 0.348;
     const minLat = isLake ? 10.8 : 5.4;
@@ -4904,9 +4937,9 @@ export function createValleyEcosystem(
   ];
   for (let i = 0; i < bushPlacements.length; i++) {
     const uBush = 1 - bushPlacements[i].baseZ / VALLEY_LOOP_LENGTH;
-    if (uBush > 0.346 && uBush < 0.438) {
+    if (uBush > 0.346 && uBush < 0.422) {
       bushBloomInst.setColorAt(i, autumnLavenderPalette[i % autumnLavenderPalette.length]);
-    } else if (uBush > 0.520) {
+    } else if (uBush > 0.556) {
       bushBloomInst.setColorAt(i, sunsetGoldPalette[i % sunsetGoldPalette.length]);
     } else {
       bushBloomInst.setColorAt(i, bushFlowerPalette[i % bushFlowerPalette.length]);
@@ -4945,15 +4978,15 @@ export function createValleyEcosystem(
       maxLat = 15.0;
     } else if (roll < 0.90) {
       // Station 06 Autumn Maple floating scarlet leaf drifts!
-      u = 0.348 + floatPetalRng() * 0.086;
+      u = 0.346 + floatPetalRng() * 0.074;
       maxLat = 8.0;
     } else {
-      u = 0.530 + floatPetalRng() * 0.072;
+      u = 0.564 + floatPetalRng() * 0.064;
       maxLat = 6.8;
     }
     const side = floatPetalRng() < 0.5 ? -1 : 1;
     const latX =
-      u > 0.520
+      u > 0.556
         ? side * (4.4 + floatPetalRng() * 3.8)
         : (floatPetalRng() * 2 - 1) * maxLat;
     floatingPetalPlacements.push({
@@ -5143,10 +5176,10 @@ export function createValleyEcosystem(
   root.add(sakuraRebirthTorii);
   const sakuraRebirthToriiBaseZ = VALLEY_LOOP_LENGTH * (1 - 0.985);
 
-  // 2 Traditional Chinese Hexagonal Waterside Pavilions (Ting) perched over calm coves in Station 03 Gorge & Station 08 Dawn Highlands
+  // 2 Traditional Chinese Hexagonal Waterside Pavilions (Ting) perched over calm coves in Station 03 Gorge & Station 09 Sunset Lagoon
   const chinesePavilionSpecs = [
     { u: 0.130, lateralX: -10.8, rotY: 0.45 },
-    { u: 0.556, lateralX: 10.4, rotY: Math.PI - 0.35 },
+    { u: 0.594, lateralX: 10.4, rotY: Math.PI - 0.35 },
   ];
   const chinesePavilions = chinesePavilionSpecs.map((spec) => {
     const group = createChineseWatersidePavilion(
@@ -5199,8 +5232,8 @@ export function createValleyEcosystem(
     { u: 0.274, lateralX: 17.5, rotY: -0.35 },
     { u: 0.322, lateralX: -17.2, rotY: 0.25 },
     { u: 0.386, lateralX: 10.8, rotY: -0.7 },
-    { u: 0.550, lateralX: -10.8, rotY: 0.5 },
-    { u: 0.606, lateralX: 12.8, rotY: -0.45 },
+    { u: 0.584, lateralX: -10.8, rotY: 0.5 },
+    { u: 0.626, lateralX: 12.8, rotY: -0.45 },
   ];
   const stoneLanterns = stoneLanternSpecs.map((spec) => {
     const mesh = createStoneGardenLantern(
@@ -5354,11 +5387,11 @@ export function createValleyEcosystem(
       latMin = 14.5;
       latMax = 21.5;
     } else if (roll < 0.84) {
-      u = 0.348 + floraRng() * 0.086;
+      u = 0.346 + floraRng() * 0.074;
       latMin = 8.6;
       latMax = 14.8;
     } else {
-      u = 0.530 + floraRng() * 0.072;
+      u = 0.564 + floraRng() * 0.064;
       latMin = 8.8;
       latMax = 15.2;
     }
@@ -5419,12 +5452,12 @@ export function createValleyEcosystem(
       latMin = 3.2;
       latMax = 14.5;
     } else if (i < 42) {
-      u = 0.358 + ((i - 36) / 6) * 0.072;
+      u = 0.354 + ((i - 36) / 6) * 0.064;
       latMin = 3.0;
       latMax = 7.4;
     } else {
-      // Magical Tōrō Nagashi floating paper lanterns lighting up across the late Sunset Lagoon (Station 08 -> 09 transition)
-      u = 0.546 + ((i - 42) / 18) * 0.060;
+      // Magical Tōrō Nagashi floating paper lanterns lighting up across the late Sunset Lagoon (Station 09 -> 10 transition)
+      u = 0.582 + ((i - 42) / 18) * 0.052;
       latMin = 2.6;
       latMax = 11.2;
     }
